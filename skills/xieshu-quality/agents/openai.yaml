@@ -1,0 +1,7 @@
+# Managed by Xieshu: xieshu-quality
+interface:
+  display_name: "协枢质量接入"
+  short_description: "手动调用：建立组件与用例关联、采集测试证据并分析复测范围"
+  default_prompt: "请使用 $xieshu-quality 将当前项目接入协枢测试中心，列出待确认的映射和复测范围。"
+policy:
+  allow_implicit_invocation: false
