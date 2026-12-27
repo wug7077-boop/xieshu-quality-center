@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:quality-center:catalog:v1",
+  "title": "Quality catalog v1",
+  "type": "object",
+  "required": ["schemaVersion", "repository", "sourceSha", "components", "behaviors", "cases"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "repository": {"$ref": "#/$defs/repository"},
+    "sourceSha": {"$ref": "#/$defs/sha"},
+    "title": {"$ref": "#/$defs/label"},
+    "version": {"$ref": "#/$defs/label"},
+    "adapter": {"$ref": "#/$defs/id"},
+    "components": {"type": "array", "items": {"$ref": "#/$defs/component"}},
+    "behaviors": {"type": "array", "items": {"$ref": "#/$defs/behavior"}},
+    "cases": {"type": "array", "items": {"$ref": "#/$defs/case"}},
+    "dependencies": {"type": "array", "items": {"$ref": "#/$defs/dependency"}},
+    "contracts": {"type": "array", "items": {"$ref": "#/$defs/contract"}},
+    "assemblies": {"type": "array", "items": {"$ref": "#/$defs/assembly"}},
+    "quality": {"$ref": "#/$defs/quality"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*$"},
+    "repository": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*/[a-zA-Z0-9][a-zA-Z0-9._-]*$"},
+    "sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "text": {"type": "string", "pattern": "\\S"},
+    "label": {"$ref": "#/$defs/text", "type": "string", "maxLength": 180, "pattern": "^[^\\u0000-\\u001f\\u007f]+$"},
+    "path": {
+      "type": "string", "maxLength": 512,
+      "pattern": "^(?!\\.{1,2}(?:/|$))(?!.*?/\\.{1,2}(?:/|$))[\\w.@\\u0080-\\uffff-]+(?:/[\\w.@\\u0080-\\uffff-]+)*$"
+    },
+    "paths": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/path"}},
+    "ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+    "references": {"type": "array", "minItems": 1, "$ref": "#/$defs/ids"},
+    "component": {
+      "type": "object", "required": ["id", "title"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "title": {"$ref": "#/$defs/text"},
+        "type": {"$ref": "#/$defs/label"}, "version": {"$ref": "#/$defs/label"},
+        "responsibility": {"$ref": "#/$defs/label"}, "architectureLayer": {"$ref": "#/$defs/label"},
+        "paths": {"$ref": "#/$defs/paths"}, "dependsOn": {"$ref": "#/$defs/ids"},
+        "attributes": {"type": "object", "propertyNames": {"$ref": "#/$defs/label"}, "additionalProperties": {"$ref": "#/$defs/label"}}
+      }
+    },
+    "behavior": {
+      "type": "object", "required": ["id", "feature", "version", "expect", "variant", "componentIds", "interfaces"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "feature": {"$ref": "#/$defs/text"},
+        "title": {"$ref": "#/$defs/label"}, "defect": {"$ref": "#/$defs/label"},
+        "version": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "expect": {"$ref": "#/$defs/text"},
+        "variant": {"enum": ["normal", "error", "boundary", "recovery", "technical"]},
+        "componentIds": {"$ref": "#/$defs/references"},
+        "interfaces": {"type": "array", "items": {"$ref": "#/$defs/text"}}
+      }
+    },
+    "case": {
+      "type": "object", "required": ["id", "level", "file", "name", "behaviorIds"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "level": {"enum": ["L0", "L1", "L2", "L3"]},
+        "file": {"$ref": "#/$defs/path", "type": "string", "pattern": "\\.[A-Za-z0-9_-]+$"},
+        "name": {"$ref": "#/$defs/text"}, "behaviorIds": {"$ref": "#/$defs/references"}
+      }
+    },
+    "range": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/label", "type": "string", "pattern": "^[\\w.*~^<>= +|!,%-]+$"}]},
+    "dependency": {
+      "type": "object", "required": ["name", "declared", "version", "source", "kind", "componentIds"],
+      "properties": {
+        "ecosystem": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$"},
+        "name": {"type": "string", "pattern": "^(?:@[\\w.-]+/)?[\\w.-]+$"},
+        "declared": {"$ref": "#/$defs/range"}, "version": {"$ref": "#/$defs/range"},
+        "source": {"$ref": "#/$defs/path"},
+        "kind": {"enum": ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]},
+        "componentIds": {"$ref": "#/$defs/ids"}
+      }
+    },
+    "contract": {
+      "type": "object", "required": ["id", "consumers"],
+      "dependentRequired": {"fixtureProviders": ["providerId"]},
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "title": {"$ref": "#/$defs/label"},
+        "providerId": {"$ref": "#/$defs/id"}, "external": {"type": "boolean"},
+        "sharedKey": {"type": "string", "maxLength": 180, "pattern": "^[a-zA-Z0-9][\\w.-]*(?:/[a-zA-Z0-9][\\w.-]*)+$"},
+        "version": {"$ref": "#/$defs/label"}, "paths": {"$ref": "#/$defs/paths"},
+        "fixtureProviders": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {
+          "type": "object", "required": ["componentId", "file", "blob"],
+          "properties": {
+            "componentId": {"$ref": "#/$defs/id"},
+            "file": {"$ref": "#/$defs/path"},
+            "blob": {"$ref": "#/$defs/sha"}
+          }
+        }},
+        "consumers": {"type": "array", "items": {
+          "type": "object", "required": ["componentId"],
+          "properties": {
+            "componentId": {"$ref": "#/$defs/id"}, "optional": {"type": "boolean"}, "version": {"$ref": "#/$defs/label"}
+          }
+        }}
+      }
+    },
+    "assembly": {
+      "type": "object", "required": ["id", "host", "profile", "componentIds"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "host": {"$ref": "#/$defs/label"}, "profile": {"$ref": "#/$defs/label"},
+        "componentIds": {"$ref": "#/$defs/references"}, "paths": {"$ref": "#/$defs/paths"}
+      }
+    },
+    "quality": {
+      "type": "object", "required": ["templates"],
+      "properties": {
+        "templates": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {
+          "enum": ["module", "node", "python", "cli", "web", "api", "plugin", "workflow", "driver"]
+        }},
+        "framework": {"$ref": "#/$defs/label"}, "runtime": {"$ref": "#/$defs/label"},
+        "rules": {"$ref": "#/$defs/paths"}, "baseline": {"$ref": "#/$defs/path"},
+        "tracking": {"type": "array", "items": {
+          "type": "object", "required": ["id", "owner", "ticket"],
+          "properties": {"id": {"$ref": "#/$defs/id"}, "owner": {"$ref": "#/$defs/label"}, "ticket": {"$ref": "#/$defs/label"}}
+        }},
+        "testAssets": {"type": "array", "items": {
+          "type": "object", "required": ["file", "role", "componentId"],
+          "properties": {"file": {"$ref": "#/$defs/path"}, "role": {"enum": ["fixture", "runner", "example"]}, "componentId": {"$ref": "#/$defs/id"}}
+        }}
+      }
+    }
+  }
+}

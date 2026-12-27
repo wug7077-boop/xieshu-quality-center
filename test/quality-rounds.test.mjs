@@ -5,9 +5,9 @@ import {mkdtempSync,readFileSync,readdirSync,renameSync,rmSync,writeFileSync} fr
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
-import {normalizeSnapshot,readQualityRecords,writeMainline} from '@xieshu-v2/quality-center/records';
-import {qualityPortfolio} from '@xieshu-v2/quality-center/governance';
-import {previousFor,selectQualityRuns,roundKind,scopedSnapshots} from '@xieshu-v2/quality-center/projection';
+import {normalizeSnapshot,readQualityRecords,writeMainline} from '@quality-center/workbench/records';
+import {qualityPortfolio} from '@quality-center/workbench/governance';
+import {previousFor,selectQualityRuns,roundKind,scopedSnapshots} from '@quality-center/workbench/projection';
 import {beginRound,finishRound,parseRemoteHead,refreshMainline} from '../packages/quality-cli/mainline.mjs';
 import {checkout} from '../packages/quality-cli/checkout.mjs';
 import {importRecords} from '../packages/quality-cli/center.mjs';

@@ -1,4 +1,4 @@
-import {normalizeBusinessBaseline} from '@xieshu-v2/quality-center/records';
+import {normalizeBusinessBaseline} from '@quality-center/workbench/records';
 
 // Only for checks just measured and adjudicated by business-experiment.
 // A fault in an isolated copy is never a project run or a release decision.

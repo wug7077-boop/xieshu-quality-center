@@ -46,8 +46,12 @@ export function navigation(tab) {
       pages.map(key => entry(key,tabs[key],tab === key)).join('') + '</nav>');
 }
 
+// Only fixed same-origin paths from the host are accepted. The UI appends its own query.
+export const localLink = value => typeof value === 'string' && value.length <= 512 &&
+  /^\/[A-Za-z0-9_-][\w.-]*(?:\/[A-Za-z0-9_-][\w.-]*)*\/?$/.test(value);
+
 export function governanceLink(repository,path) {
-  if (path !== '/xieshu/repo-governance/' || !/^[\w.-]+\/[\w.-]+$/.test(repository) || /^local\//i.test(repository)) return '';
+  if (!localLink(path) || !/^[\w.-]+\/[\w.-]+$/.test(repository) || /^local\//i.test(repository)) return '';
   const query = new URLSearchParams({repository,pillar:'test'});
   return '<span class="governance-link"><a href="' + esc(path + '?' + query) +
     '">查看治理要求 →</a> 仅按仓库关联，需另核版本</span>';
@@ -122,7 +126,7 @@ export function missingRound(repository, choice, labels) {
     (mainline ? '<p>' + mainlineNote(mainline) + '</p>' : '') +
     (kind === 'mainline' && !invalid && status !== 'local' ?
       '<p>请在可信检出中核对远程默认分支，采集并发布对应提交的回执。</p>' +
-      '<code>node bin/xieshu.mjs quality mainline --root &lt;项目目录&gt;</code>' : '') +
+      '<code>quality-center mainline --root &lt;项目目录&gt;</code>' : '') +
     '<div class="flex">' + actions + (invalid ? button('latest','','重新查看远程主线') : '') +
     button('reset','','返回质量总览') + '</div></section>';
 }
@@ -149,7 +153,7 @@ export function capacityNotice(capacity) {
   const mb=n=>(n/2**20).toFixed(1);
   const used=capacity.count+' / '+capacity.maxCount+' 份，'+mb(capacity.bytes)+' / '+mb(capacity.maxBytes)+' MiB';
   return '<div class="note warn">快照目录'+(capacity.state==='full'?'已达上限':'接近上限')+' · '+esc(used)+
-    '。请先完整归档再清理旧轮次，协枢不会自动删除证据。</div>';
+    '。请先完整归档再清理旧轮次，测试中心不会自动删除证据。</div>';
 }
 
 const servicePhases={
@@ -173,13 +177,13 @@ export function servicePanel(service,offline=false,changed=false) {
   const fresh=changed && !offline ? '<div class="note warn">有新巡检结果，当前项目明细仍是上次读取的记录。 '+
     button('reloadRecords','','刷新记录')+'</div>' : '';
   if (!service) return offline ? '' : open+'<details><summary>常驻巡检未配置</summary>'+
-    '<p>在本机使用 <code>xieshu quality service configure</code> 设置巡检范围，核对后用 <code>service start</code> 启用。页面仅供查看。</p></details>'+fresh+'</section>';
+    '<p>独立运行可使用 <code>quality-center sync --config projects.json --interval 30</code>。使用宿主调度时由宿主配置巡检。页面仅供查看。</p></details>'+fresh+'</section>';
   if (service.invalid || service.unreachable) return open+'<div class="note warn">'+(service.invalid ?
     '常驻巡检状态不可用，请核对本地存档。' : '暂时无法读取服务心跳，稍后自动重试。')+'</div>'+fresh+'</section>';
   const {phase,mode,interval,timeout,retestAfter,heartbeatAt,lastCompletedAt,nextDueAt,attempts,failures}=service;
   const last=attempts[0];
   const state=offline ? badge('离线快照 · 不显示实时状态') : badge(...servicePhases[phase]);
-  const explain={pending:'启用请求已登记。请确认同一登记库的 xieshu-daemon 已启动。',
+  const explain={pending:'启用请求已登记。请确认同一登记库的 宿主巡检进程 已启动。',
     offline:'重新启动同一登记库的守护进程后，按原到期时间继续。',stale:'无法确认服务是否在线，请检查守护进程与快照目录。',
     stopping:'正在结束本轮，停止后不再启动新的巡检。'};
   const hint=offline ? '' : explain[phase] ?? (failures && phase==='retrying' ?
@@ -395,6 +399,8 @@ export function servicesPanel(catalog, assemblies, selected, advice) {
         '<p>' + (item.optional ? '可选' : '必需') + (item.version ? ' · 版本 ' + esc(item.version) : '') + '</p></div>').join('');
       return '<div class="detail">' + relation(provider, contract, consumers) +
         (c.paths?.length ? '<p>接口文件 · ' + esc(c.paths.join('、')) + '</p>' : '') +
+        (c.fixtureProviders ?? []).map(f => '<p>验收夹具 · ' + component(f.componentId) +
+          ' · ' + esc(f.file) + ' · Git ' + esc(f.blob.slice(0,12)) + '</p>').join('') +
         (active ? advice(c.id) : '') + '</div>';
     }).join('') + '</section>' : empty('本轮未登记接口提供与消费关系。独立命令观测可在组件矩阵中查看。')) +
     toolbar('宿主与装配') + '<p>清单声明、装配配置与实际加载分别核对。缺少对应运行证据时标为待验证。</p>' +
@@ -404,7 +410,7 @@ export function servicesPanel(catalog, assemblies, selected, advice) {
       '<div class="detail"><p>装配声明 · ' + esc(a.id) + '　配置文件 · ' + esc(a.paths.join('、') || '未登记') +
       '</p>' + a.members.map(m => '<div class="flex">' + component(m.componentId) + badge(runtimeStatus[m.status],
         m.status === 'loaded' ? 'good' : m.status === 'failed' ? 'bad' : '') +
-        (m.source === 'local-cordis' ? badge('本机临时装配','blue') : '') +
+        (m.sourceLabel ? badge(m.sourceLabel,'blue') : '') +
         (m.observedAt ? '<small>' + esc(when(m.observedAt)) + '</small>' : '') +
         (m.evidence ? '<code>' + esc(m.evidence) + '</code>' : '') + '</div>').join('') +
       '</div></section>').join('') : empty('本轮未登记宿主装配。无宿主的项目可略过此项。'));
@@ -513,7 +519,7 @@ export function registrationPanel(plan,params,draft) {
   const heading = toolbar('登记规划',(params.has('issue') ? '' : back) + button('exportPlan','','导出完整规划 JSON','toggle')) +
     patrolPanel(plan,growth) +
     (warnings.size ? '<div class="note warn">' + [...warnings].map(esc).join('<br>') + '</div>' : '') +
-    '<p>登记变化按稳定 ID 比较。新增登记不代表新写了测试。请在项目本地运行 <code>xieshu quality enroll --output ~/quality-draft.json</code> ' +
+    '<p>登记变化按稳定 ID 比较。新增登记不代表新写了测试。请在项目本地运行 <code>quality-center enroll --output ./quality-draft.json</code> ' +
     '生成待评审草案。草案含未登记测试名，请勿上传。</p>' +
     '<div class="audit-grid registration-groups" role="group" aria-label="选择登记范围">' + cards + '</div>' +
     toolbar(registrationGroups[group][0] + (paths ? ' · 当前问题范围' : '') + ' · ' + rows.length,
@@ -555,7 +561,7 @@ const businessStatus = {
 // Versioned links are independent of the search/filter state. Common filenames
 // or matching titles never add a relation.
 function ruleAnchor(row,id,path) {
-  if (path !== '/xieshu/repo-governance/') return '<code>' + esc(id) + '</code>';
+  if (!localLink(path)) return '<code>' + esc(id) + '</code>';
   const query = new URLSearchParams({repository:row.repository,rule:id,qualityRun:row.runId,mapping:row.digest});
   return '<a href="' + esc(path + '?' + query) + '">核对治理规则 ' + esc(id) + ' →</a>';
 }
@@ -803,8 +809,8 @@ export function businessPanel(report,catalog,params,historical = false,assessmen
     row.runId === report.runId && row.headSha === report.headSha && row.catalogDigest === report.catalogDigest));
   if (!baseline) return '<section class="business-protection">' + toolbar('业务保护') + saved +
     '<div class="surface pad business-empty"><h3>本项目尚未取得可用的业务基线</h3>' +
-    '<p>请先在项目内列出关键功能、不可退化预期和对应的用例 ID。由项目负责人复核后，在协枢目录执行以下命令，将 FILE 替换为业务基线文件路径。</p>' +
-    '<code>node bin/xieshu.mjs quality publish --business FILE --offline</code>' +
+    '<p>请先在项目内列出关键功能、不可退化预期和对应的用例 ID。由项目负责人复核后，在测试中心目录执行以下命令，将 FILE 替换为业务基线文件路径。</p>' +
+    '<code>quality-center publish --business FILE --offline</code>' +
     businessWarnings(warnings) + '<div class="flex">' + button('tab','plan','查看登记规划 →') +
     button('tab','tree','查看项目全景 →') + '</div></div></section>';
   return '<section class="business-protection">' + saved + toolbar(saved ? '按当前基线重评 · v' + baseline.version : '业务保护',

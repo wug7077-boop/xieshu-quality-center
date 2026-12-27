@@ -1,7 +1,6 @@
 {
-  "name": "@xieshu-v2/quality-center",
+  "name": "@quality-center/workbench",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "exports": {
     ".": "./src/index.mjs",
@@ -21,24 +20,18 @@
     "./issue-tracking": "./client/issue-tracking.js",
     "./issue-tracking-ui": "./client/issue-tracking-ui.js",
     "./quality-client": "./client/quality.js",
-    "./catalog": "./src/catalog.mjs",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./evidence": "./src/evidence.mjs"
   },
-  "files": ["src", "client", "cordis.patch.yml"],
-  "dsh": {
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    }
-  },
+  "files": [
+    "src",
+    "client"
+  ],
   "dependencies": {
-    "@xieshu-v2/quality-runtime": "0.1.0"
+    "@quality-center/contract": "1.1.0",
+    "@quality-center/runtime": "0.1.0"
   },
   "engines": {
-    "node": ">=24",
-    "dsh": "0.2.2-rc.5"
-  },
-  "peerDependencies": {
-    "@deepseek-ai/cordis": "4.1.0",
-    "@deepseek-ai/dsh-host-webserver": "0.2.2-rc.5"
+    "node": ">=24"
   }
 }

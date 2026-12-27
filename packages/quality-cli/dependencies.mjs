@@ -79,21 +79,32 @@ export function readDependencies(root, repository, headSha) {
   }
   const local = new Set(entries.map(entry => entry.pkg.name));
   const shared = manifest('package-lock.json');
-  const environment = repository === 'wug7077-boop/dsh-tunnel-view' &&
-    /^\s*import\s+.*\bfrom\s+['"]@deepseek-ai\/cordis['"]/m.test(read('src/scene-environment-plugin.ts') ?? '');
   const rows = [];
   for (const {source, pkg, dir, workspace} of entries) {
     const lock = workspace ? shared : manifest(dir + '/package-lock.json');
-    const ui = repository === 'wug7077-boop/xieshu-v2' && pkg.dsh?.bundle?.patch;
     for (const kind of kinds) {
       for (const [name, spec] of Object.entries(pkg[kind] ?? {})) {
         if (!packageName.test(name) || local.has(name)) continue;
-        const componentIds = ui && name.startsWith('@deepseek-ai/') ? ['ui4328']
-          : environment && !dir && name === '@deepseek-ai/cordis' ? ['environment'] : [];
         rows.push({name, version: lockedVersion(lock, workspace ? dir : '', name), declared: declaration(spec),
-          kind, source, componentIds});
+          kind, source, componentIds:[]});
       }
     }
   }
   return rows;
+}
+
+export function mergeDependencies(found, declared = [], adapter) {
+  // A manifest supplies consumer links. A dynamic observation takes precedence
+  // over a stale pinned version in the mapping.
+  const rows = [...found], unresolvedDependencies = [];
+  for (const item of declared) {
+    const index = rows.findIndex(row => (row.ecosystem ?? 'npm') === (item.ecosystem ?? 'npm') &&
+      row.source === item.source && row.name === item.name && (row.kind === item.kind || row.ecosystem === 'pypi'));
+    const collectedSource = adapter === 'python' ? item.ecosystem === 'pypi' && item.source === 'requirements.txt'
+      : (item.ecosystem ?? 'npm') === 'npm';
+    if (index >= 0) rows[index] = {...item, version: rows[index].version, declared: rows[index].declared};
+    else if (collectedSource) unresolvedDependencies.push(item);
+    else rows.push(item);
+  }
+  return {dependencies: rows, unresolvedDependencies};
 }

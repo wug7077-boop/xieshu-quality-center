@@ -4,7 +4,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {constants} from 'node:fs';
 import {mkdir, open, rename, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {repositoryId} from './catalog.mjs';
+import {repositoryId, validBranch} from '@quality-center/contract';
 import {archiveMessage, withRecordWriter} from './storage.mjs';
 
 const iso = text => typeof text === 'string' && Number.isFinite(Date.parse(text)) &&
@@ -12,24 +12,7 @@ const iso = text => typeof text === 'string' && Number.isFinite(Date.parse(text)
 const sha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
 const hash = text => createHash('sha256').update(text).digest('hex');
 
-export function validBranch(branch) {
-  return typeof branch === 'string' && branch.length > 0 && branch.length <= 255 &&
-    !branch.startsWith('-') && !branch.endsWith('.') && !branch.includes('..') &&
-    !branch.includes('@{') && !/[\u0000-\u0020\u007f~^:?*\[\\]/u.test(branch) &&
-    branch.split('/').every(s=>s && !s.startsWith('.') && !s.endsWith('.lock'));
-}
-
-export function normalizeRound(round, report) {
-  const {kind,branch,observedAt} = round ?? {};
-  if (!['mainline','development','pr','experiment'].includes(kind) ||
-      (branch !== undefined && !validBranch(branch)) || (report.ci && kind !== 'pr') ||
-      (kind !== 'mainline' && observedAt !== undefined)) throw new Error('轮次类型、分支或 CI 来源冲突');
-  if (kind === 'mainline' && (!branch || !iso(observedAt) || observedAt < report.startedAt || report.dirty || report.checkoutChanged ||
-      report.catalog.repository.startsWith('local/') || report.mode !== 'project-report' || report.packed)) {
-    throw new Error('主线轮次需要稳定检出和远程分支核对记录');
-  }
-  return {kind,...(branch && {branch}),...(observedAt && {observedAt})};
-}
+export {validBranch};
 
 function payload({repository,branch,headSha,observedAt,status}) {
   if (!repositoryId(repository) || repository.startsWith('local/') || !iso(observedAt) ||

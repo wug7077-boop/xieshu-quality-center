@@ -1,4 +1,4 @@
-import {esc,badge,button,empty,select,stat,toolbar,short,when} from './portfolio.js';
+import {localLink,esc,badge,button,empty,select,stat,toolbar,short,when} from './portfolio.js';
 import {routes,taskDraft} from './remediation-plan.js';
 
 const stateNames={new:'新增',open:'持续存在',tracked:'已跟踪'};
@@ -20,7 +20,7 @@ const findText=(params,placeholder)=>'<input type="search" aria-label="'+placeho
 export function previewCommand(repository,groupId,issue) {
   if (!/^[\w][\w.-]*\/[\w][\w.-]*$/.test(repository) || !/^[\w][\w.-]*$/.test(groupId) ||
       repository.startsWith('local/')) return '';
-  const cmd='node bin/xieshu.mjs quality remediate preview --repository '+repository+' --group '+groupId+' --action ';
+  const cmd='quality-center remediate preview --repository '+repository+' --group '+groupId+' --action ';
   if (issue===undefined) return cmd+'analyze';
   return /^[1-9]\d*$/.test(issue) && Number.isSafeInteger(Number(issue)) ? cmd+'deliver --issue '+issue : '';
 }
@@ -36,7 +36,7 @@ function instructions(draft,busy) {
     '<code data-issue-preview aria-live="polite">'+esc(previewCommand(draft.repository,draft.groupId,issue)||'输入工单号后生成预览命令')+'</code>' :
     '<p class="note warn">此组请先'+esc(routes[draft.route])+'。仅可申请只读调查，不能从这里委派改码。</p>';
   return '<details class="task-guide"><summary>如何交给 Agent 办理</summary>'+
-    '<h4>申请只读调查</h4><p>在协枢目录执行预览。调查获批后返回逐项建议，不会自动实施。</p>'+
+    '<h4>申请只读调查</h4><p>在测试中心目录执行预览。调查获批后返回逐项建议，不会自动实施。</p>'+
     '<code>'+esc(analysis)+'</code>'+delivery+
     '<p class="sub">命令只预览。使用独立数据目录时加上 --directory。核对清单与完整提交后，由本机操作员通过 dispatch 确认。页面不持有凭据。</p></details>';
 }
@@ -93,7 +93,7 @@ function taskRow(t,acceptance,boardPath) {
     badge(stage(t),t.status==='failed'?'bad':underway(t)?'blue':verification[status][1]);
   const advice=t.advice.map(f=>'<li>'+esc(f.id)+'　'+badge(f.title,'blue')+'</li>').join('');
   const id=/^qc-[0-9a-f]{64}$/.test(t.taskId)?t.taskId:null;
-  const link=boardPath==='/xieshu/orchestration/' && id ?
+  const link=localLink(boardPath) && id ?
     '<a class="link" href="'+boardPath+'#run='+id+'">在编排看板核对 →</a>':'';
   return '<article class="surface pad task-row"><div class="topline"><h3>'+esc(title)+
     (t.pr?' · PR #'+t.pr:'')+'</h3>'+badges+'</div><p><strong>'+esc(t.groupId)+'</strong> · '+t.findingIds.length+' 项</p>'+
@@ -104,7 +104,6 @@ function taskRow(t,acceptance,boardPath) {
     (!acceptance && t.mergeSha ? button('taskAcceptance',t.taskId,'查看验收 →'):'')+'</div>'+
     '<details class="task-guide"><summary>编排记录 · '+esc(short(t.taskId))+' · '+esc(when(t.updatedAt))+'</summary>'+
     '<p>编排运行号　'+esc(t.taskId)+'</p><p>发起主线　'+esc(t.branch)+' · '+esc(t.headSha)+'</p>'+
-    (id?'<code>xieshu run show '+id+'</code>':'')+
     (t.sha?'<p>候选　'+esc(t.sha)+'</p>':'')+(t.mergeSha?'<p>合入　'+esc(t.mergeSha)+'</p>':'')+
     (acceptance && headSha?'<p>核对主线　'+esc(headSha)+'</p>':'')+
     '<p>范围　'+esc(t.findingIds.join('、'))+'</p></details></article>';

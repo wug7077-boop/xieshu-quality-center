@@ -1350,7 +1350,7 @@ export function issueTrackingPortfolio(records) {
       .sort(compareRuns);
     const defaultBranch = defaultBranchFor(records, repository);
     const repoDeliveries = (records.work?.deliveries ?? [])
-      .filter(d => sameRepository(d.repository, repository) && d.flowType !== 'deploy-verify' && d.flowType !== 'clarification')
+      .filter(d => sameRepository(d.repository, repository) && !['deployment','analysis','deploy-verify','clarification'].includes(d.flowType))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.runId.localeCompare(b.runId));
 
     // Also include remediation deliver tasks if .quality-work has not yet synced them.
@@ -1362,7 +1362,7 @@ export function issueTrackingPortfolio(records) {
         rootRunId: rt.taskId,
         parentRunId: null,
         repository,
-        flowType: 'single-pr-delivery',
+        flowType: 'delivery',
         kind: 'remediation',
         status: rt.status,
         step: rt.step ?? null,
@@ -1392,7 +1392,7 @@ export function issueTrackingPortfolio(records) {
     const activeTasks = repoDeliveries.filter(d => ACTIVE_STATUSES.has(d.status));
     const mergedTasks = repoDeliveries.filter(d => d.mergeState === 'merged' || (d.status === 'completed' && d.mergeState === 'unverified'));
     const closedTasks = repoDeliveries.filter(d => CLOSED_STATUSES.has(d.status) ||
-      (d.flowType === 'parent-multi-agent' && d.status === 'completed' && d.mergeState === 'none'));
+      (['group','parent-multi-agent'].includes(d.flowType) && d.status === 'completed' && d.mergeState === 'none'));
 
     const branchTaskCounts = new Map();
     for (const t of activeTasks) {

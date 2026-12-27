@@ -6,8 +6,8 @@ import {join} from 'node:path';
 import {test} from 'node:test';
 import {ciPlan,bindPlan,mergeShards,shardReceipt} from '../packages/quality-cli/ci.mjs';
 import {importRecords} from '../packages/quality-cli/center.mjs';
-import {normalizeSnapshot,readQualityRecords} from '@xieshu-v2/quality-center/records';
-import {deliveryFor} from '@xieshu-v2/quality-center/projection';
+import {normalizeSnapshot,readQualityRecords} from '@quality-center/workbench/records';
+import {deliveryFor} from '@quality-center/workbench/projection';
 
 const repository='org/tempera', headSha='b'.repeat(40), testedSha='c'.repeat(40);
 const catalog={...JSON.parse(readFileSync(new URL('../examples/quality/python/quality.json',import.meta.url))),repository};

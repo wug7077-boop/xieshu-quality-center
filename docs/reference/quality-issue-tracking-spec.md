@@ -16,4 +16,4 @@
 
 ## 23.2 核对入口
 
-核对[运行时任务与检出投影](../../packages/quality-runtime/work.mjs)、[Issue 跟踪投影](../../packages/quality-center/client/issue-tracking.js)、[Issue 跟踪视图](../../packages/quality-center/client/issue-tracking-ui.js)、[本地检出检查](../../scripts/quality/checkout.mjs)、[任务与检出同步](../../scripts/quality/task-progress.mjs)和[Issue 跟踪回归](../../test/quality-issue-tracking.test.mjs)。
+核对[运行时任务与检出投影](../../packages/quality-runtime/work.mjs)、[Issue 跟踪投影](../../packages/quality-center/client/issue-tracking.js)、[Issue 跟踪视图](../../packages/quality-center/client/issue-tracking-ui.js)、[本地检出检查](../../packages/quality-cli/checkout.mjs)、[任务与检出同步](../../packages/quality-cli/task-progress.mjs)和[宿主输入验收](../../test/quality-host-remediation.test.mjs)。

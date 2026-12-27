@@ -1,17 +1,17 @@
-import {createHash} from 'node:crypto';
+import {catalogPath} from './paths.mjs';
 import {lstat,readFile,readdir,realpath,writeFile} from 'node:fs/promises';
 import {dirname,join,resolve} from 'node:path';
-import {repositoryId,validateCatalog} from '@xieshu-v2/quality-center/catalog';
-import {getQualityHost,requireQualityHost} from '@xieshu-v2/quality-runtime/host';
+import {repositoryId,validateCatalog,catalogDigest as digest} from '@quality-center/contract';
+import {getQualityHost,requireQualityHost} from '@quality-center/runtime/host';
 import {checkoutRepository} from './checkout.mjs';
 
 const pathValue = value => typeof value === 'string' && value.trim() && !value.includes('\0');
 export async function catalogDigest(catalog,repository) {
   const bytes=await readFile(catalog);
   const data=JSON.parse(bytes);
-  validateCatalog(data,{importOnly:true});
+  validateCatalog(data);
   if (data.repository!==repository) throw new Error('项目身份不符');
-  return createHash('sha256').update(bytes).digest('hex');
+  return digest(bytes);
 }
 
 function allowedProject(p, selfCollector) {
@@ -102,7 +102,7 @@ export async function onboard(options) {
         continue;
       }
       draft.push({repository,root:path,catalog,observations});
-      const hint=await lstat(join(path,'.xieshu/quality/project.json')).then(s=>s.isFile(),()=>false);
+      const hint=await lstat(catalogPath(path)).then(s=>s.isFile(),()=>false);
       const verified=catalog && await catalogDigest(catalog,repository).catch(()=>null);
       const state=!catalog?'observe-only':verified?'configured':'catalog-invalid';
       projects.push({repository,status:state,catalogCandidate:hint});

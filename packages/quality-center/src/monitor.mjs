@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {constants} from 'node:fs';
 import {open,writeFile,rename,rm} from 'node:fs/promises';
 import {join} from 'node:path';
-import {repositoryId} from './catalog.mjs';
+import {repositoryId} from '@quality-center/contract';
 
 const filename='.quality-monitor';
 const statuses=['ready','review','failed','missing','unavailable','incomplete','stale','error',

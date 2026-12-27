@@ -1,6 +1,7 @@
 import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
-import {validBranch,writeMainline} from '@xieshu-v2/quality-center/records';
+import {validBranch} from '@quality-center/contract';
+import {writeMainline} from '@quality-center/workbench/records';
 import {checkout,checkoutRepository} from './checkout.mjs';
 import {refreshCheckouts} from './task-progress.mjs';
 

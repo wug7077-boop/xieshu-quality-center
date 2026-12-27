@@ -5,7 +5,7 @@ import {execFileSync, spawnSync} from 'node:child_process';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {normalizeSnapshot, readQualityRecords} from '@xieshu-v2/quality-center/records';
+import {normalizeSnapshot, readQualityRecords} from '@quality-center/workbench/records';
 
 const cli = fileURLToPath(new URL('../packages/quality-cli/cli.mjs',import.meta.url));
 const read = path => JSON.parse(readFileSync(path));

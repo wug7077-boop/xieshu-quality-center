@@ -5,12 +5,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { Context } from '@deepseek-ai/cordis';
 import WebServer from '@deepseek-ai/dsh-host-webserver';
-import * as quality from '@xieshu-v2/quality-center';
+import * as quality from '@quality-center/dsh';
 
-const mount = '/xieshu/quality/';
+const mount = '/quality/';
 
 async function host(t) {
-  const root = await mkdtemp(path.join(tmpdir(), 'xieshu-quality-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'quality-host-'));
   const directory = path.join(root, 'center');
   const ctx = new Context();
   t.after(async () => {
@@ -19,7 +19,7 @@ async function host(t) {
   });
   await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 });
   const page = ctx.webServer.getOrigin() + mount;
-  const install = () => ctx.plugin(quality, { directory });
+  const install = links => ctx.plugin(quality, { directory, links });
   return { root, directory, page, endpoint: page + 'api/records', install };
 }
 
@@ -81,11 +81,11 @@ test('测试中心路由和导航可独立卸载重装，工作台静态资源�
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'none'/);
     const html = await response.text();
-    assert.equal(html.match(/href="\/xieshu\/quality\/" aria-current="page"/g)?.length, 1);
+    assert.equal(html.match(/href="\/quality\/" aria-current="page"/g)?.length, 1);
     assert.match(html, /测试中心/);
   };
   await checkPage();
-  for (const asset of ['shell.css', 'quality.css', 'quality.js', 'interfaces.js', 'projection.js', 'impact.js', 'tree.js', 'governance.js', 'portfolio.js']) {
+  for (const asset of ['shell.css', 'quality.css', 'quality.js', 'interfaces.js', 'contract.js', 'projection.js', 'impact.js', 'tree.js', 'governance.js', 'portfolio.js']) {
     const response = await fetch(page + asset);
     assert.equal(response.status, 200, asset);
     assert.match(response.headers.get('content-type'), asset.endsWith('.js') ? /^text\/javascript/ : /^text\/css/);
@@ -96,4 +96,16 @@ test('测试中心路由和导航可独立卸载重装，工作台静态资源�
   await install();
   await checkPage();
   assert.equal((await fetch(endpoint)).status, 200);
+});
+
+test('仅加载显式声明的同源工作台链接，卸载后其他安装不继承配置', async t => {
+  const { page, install } = await host(t);
+  const first = await install({governance:'/tools/governance/',issues:'/tools/issues'});
+  const html = await (await fetch(page)).text();
+  assert.match(html,/data-governance-url="\/tools\/governance\/"/);
+  assert.match(html,/data-issues-url="\/tools\/issues"/);
+  await first.dispose();
+  await install();
+  const standalone = await (await fetch(page)).text();
+  assert.doesNotMatch(standalone, /data-governance-url=|data-issues-url=|\/tools\/governance/);
 });

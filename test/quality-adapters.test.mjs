@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { normalizeSnapshot } from '@xieshu-v2/quality-center/records';
+import { normalizeSnapshot } from '@quality-center/workbench/records';
 import { collect, discover, registrationInventory, validateSelectors } from '../packages/quality-cli/adapters/index.mjs';
 
 const python = {skip: spawnSync('python3', ['-I', '-B', '-V']).error?.code === 'ENOENT' && '需安装 python3'};

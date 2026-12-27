@@ -1,7 +1,6 @@
 {
-  "name": "@xieshu-v2/quality-runtime",
+  "name": "@quality-center/runtime",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "exports": {
     "./files": "./files.mjs",
@@ -12,6 +11,15 @@
     "./work": "./work.mjs",
     "./package.json": "./package.json"
   },
-  "files": ["files.mjs", "host.mjs", "policy.mjs", "status.mjs", "tasks.mjs", "work.mjs"],
-  "engines": {"node": ">=24"}
+  "files": [
+    "files.mjs",
+    "host.mjs",
+    "policy.mjs",
+    "status.mjs",
+    "tasks.mjs",
+    "work.mjs"
+  ],
+  "engines": {
+    "node": ">=24"
+  }
 }

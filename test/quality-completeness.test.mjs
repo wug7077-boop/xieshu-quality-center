@@ -6,8 +6,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
-import {normalizeSnapshot} from '@xieshu-v2/quality-center/records';
-import {auditProject,registrationPlan} from '@xieshu-v2/quality-center/governance';
+import {normalizeSnapshot} from '@quality-center/workbench/records';
+import {auditProject,registrationPlan} from '@quality-center/workbench/governance';
 import {auditPanel} from '../packages/quality-center/client/portfolio.js';
 import * as adapters from '../packages/quality-cli/adapters/index.mjs';
 

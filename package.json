@@ -1,5 +1,5 @@
 {
-  "name": "xieshu-quality-center",
+  "name": "quality-center",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,19 +12,23 @@
   "scripts": {
     "check:architecture": "node scripts/check-architecture.mjs",
     "test": "node --test --test-concurrency=2 test/*.test.mjs",
-    "quality": "node bin/quality-center.mjs"
+    "quality": "node bin/quality-center.mjs",
+    "contract": "node packages/quality-contract/cli.mjs"
   },
   "dependencies": {
-    "@xieshu-v2/quality-center": "0.1.0",
-    "@xieshu-v2/quality-cli": "0.1.0",
-    "@xieshu-v2/quality-runtime": "0.1.0",
+    "@quality-center/contract": "1.1.0",
+    "@quality-center/workbench": "0.1.0",
+    "@quality-center/cli": "0.1.0",
+    "@quality-center/runtime": "0.1.0",
     "typescript": "5.9.3",
     "yaml": "2.9.1"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.1.0",
     "@deepseek-ai/dsh-host-webserver": "0.2.2-rc.5",
-    "dependency-cruiser": "17.4.3"
+    "ajv": "8.21.0",
+    "dependency-cruiser": "17.4.3",
+    "@quality-center/dsh": "0.1.0"
   },
   "workspaces": [
     "packages/*"

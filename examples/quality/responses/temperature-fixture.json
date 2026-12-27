@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "repository": "demo/temperature",
+  "interfaceId": "ShouldAlarm",
+  "headSha": "1111111111111111111111111111111111111111",
+  "source": "fixture",
+  "observedAt": "2026-10-01T12:00:00.000Z",
+  "providerVersion": "fixture-1",
+  "response": {
+    "ok": true,
+    "result": {
+      "alarm": true,
+      "celsius": 30
+    }
+  }
+}

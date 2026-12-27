@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {writeMainline} from '@xieshu-v2/quality-center/records';
+import {writeMainline} from '@quality-center/workbench/records';
 
 const cli = fileURLToPath(new URL('../packages/quality-cli/cli.mjs',import.meta.url));
 const repository = 'acme/temperature';

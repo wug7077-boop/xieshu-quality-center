@@ -1,14 +1,15 @@
-import { resolveNavigationHref, withNavigation } from './shell.mjs';
+import { withNavigation } from './shell.mjs';
 import { createControlPage } from './control-page.mjs';
 import { repositoryKey, qualityScopes, recordIssues, selectQualityRuns } from '../client/projection.js';
 import { businessSummary } from '../client/impact.js';
 import { governanceTrackingSummary, issueTrackingPortfolio } from '../client/issue-tracking.js';
-import { repositoryId } from './catalog.mjs';
+import { repositoryId } from '@quality-center/contract';
 import { ruleLinkSummary } from './rule-links.mjs';
 
-export const mount = '/xieshu/quality';
+export const mount = '/quality';
 const assets = new Map([
   ['', ['index.html', 'text/html']],
+  ['quality.svg', ['quality.svg', 'image/svg+xml']],
   ['quality.css', ['quality.css', 'text/css']],
   ['quality.js', ['quality.js', 'text/javascript']],
   ['governance.js', ['governance.js', 'text/javascript']],
@@ -21,6 +22,7 @@ const assets = new Map([
   ['impact.js', ['impact.js', 'text/javascript']],
   ['tree.js', ['tree.js', 'text/javascript']],
   ['projection.js', ['projection.js', 'text/javascript']],
+  ['contract.js', [import.meta.resolve('@quality-center/contract/browser'), 'text/javascript']],
   ['interfaces.js', ['interfaces.js', 'text/javascript']],
 ]);
 
@@ -78,11 +80,11 @@ export function createHandler(origin, readRecords, navigation, readPatrol) {
     origin, mount, assets, client: new URL('../client/', import.meta.url), label: '测试中心', navigation,
     renderHtml(content, available) {
       const linkAttr = (key, attr) => {
-        const href = resolveNavigationHref(available, key);
+        const href = available.get(key)?.href;
         return href && ` ${attr}="${href}"`;
       };
       const attrs = [
-        linkAttr('repo-governance', 'data-governance-url'),
+        linkAttr('governance', 'data-governance-url'),
         linkAttr('orchestration', 'data-orchestration-url'),
         linkAttr('issues', 'data-issues-url'),
         linkAttr('approvals', 'data-approvals-url'),

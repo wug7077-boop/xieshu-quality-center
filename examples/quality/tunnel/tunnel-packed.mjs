@@ -3,22 +3,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual as same, parseArgs } from 'node:util';
-import { normalizeSnapshot } from '@xieshu-v2/quality-center/records';
-import { checkout, trackedFiles } from './checkout.mjs';
+import { normalizeSnapshot } from '@quality-center/contract';
+import { checkout, trackedFiles } from '@quality-center/cli/checkout';
 
-// The reviewed Git blob contains the two-page update, HTTP 409 and read-back
-// assertions as well as the helper that verifies the response status. A title
-// alone (or a working-tree edit) cannot establish that the assertions remain.
-export const packedFile = 'e2e/specs/03-environment-presets.spec.mjs';
-const reviewed = '2e93d6c7b17e27d842785c7fa794d0af844f6bd0';
-export function packedCase(blob) {
-  if (blob === reviewed) return {
-    id:'preset.late-update.packed', behaviorIds:['preset.late-update'], level:'L2', file:packedFile,
-    name:'另一页先保存时，旧修订返回 409 并保留浏览器草稿 @packed @cross-page',
-  };
-}
+import { packedFile, packedCase, reviewed, repository, tunnelEvidence } from './evidence.mjs';
+export { packedFile, packedCase };
 
-const repository = 'wug7077-boop/dsh-tunnel-view';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const stamp = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) &&
   new Date(value).toISOString() === value;
@@ -92,7 +82,7 @@ export function combineTunnel({revision,catalogBytes,titles,localBytes,packedByt
   // Combining two observations is a fresh diagnostic, not a second remote
   // HEAD verification. Never inherit the local run's mainline designation.
   return normalizeSnapshot({...local,round:{kind:'experiment'},runId:randomUUID(),
-    startedAt:new Date().toISOString(),packed,files:[...local.files,file]});
+    startedAt:new Date().toISOString(),packed,files:[...local.files,file]}, tunnelEvidence);
 }
 
 function bytes(file) {

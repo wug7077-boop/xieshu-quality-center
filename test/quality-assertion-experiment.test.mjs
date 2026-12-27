@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { runAssertionTrials } from '../packages/quality-cli/assertion-experiment.mjs';
+import { runAssertionTrials } from '../examples/quality/tunnel/assertion-experiment.mjs';
 
 // A small program exercises the experiment itself without another checkout.
 // Only the CLI run against the pinned Git archive can claim tunnel evidence.

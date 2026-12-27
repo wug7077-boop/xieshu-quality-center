@@ -1,28 +1,15 @@
 import {sameRepository,repositoryKey, compareRuns, projectSnapshot, qualityScopes } from './projection.js';
 
-// Shared by the CLI and both read-only pages. A template adds guidance, never a command.
-export const templates = {
-  module: '标明模块职责、源码边界和被依赖方，关联可验证行为。',
-  node: '登记 Node.js 版本、测试框架、锁文件和顶层测试选择器。',
-  python: '登记 Python 版本、测试框架、依赖声明和测试方法。',
-  cli: '按命令登记参数、退出状态和异常回执的验证用例。',
-  web: '登记交互入口、依赖的服务接口和浏览器验证范围。',
-  api: '登记接口提供方、消费方、版本及兼容性验证。',
-  plugin: '登记宿主、配置组合、装配来源及各成员的运行证据。',
-  workflow: '标出工作流的恢复、重放和外部回执验证。',
-  driver: '标出设备接口、异常断连及恢复行为的验证。',
-};
-
-export const localSelectorFiles = {
-  node: /^tests?\/(?:[\w-]+\/)*[\w.-]+\.test\.[cm]?js$/,
-  python: /^tests?\/(?:[\w-]+\/)*(?:test[\w-]*|[\w-]+_test)\.py$/,
-};
+import { localSelectorFiles, templates } from './contract.js';
+export { localSelectorFiles, templates };
 
 const covers = (path, file) => file === path || file.startsWith(path + '/');
 function filesPresent(paths, tracked) {
   if (!paths?.length || !tracked) return null;
   return paths.every(path => tracked.some(row => covers(path, row.path)));
 }
+
+const sourceLabels = {local:'本机临时装配','local-cordis':'本机临时装配',host:'宿主观测',ci:'CI 观测'};
 
 export function assemblyView({catalog, governance, dirty, checkoutChanged}) {
   const observations = dirty || checkoutChanged ? [] : governance?.observations ?? [];
@@ -34,7 +21,7 @@ export function assemblyView({catalog, governance, dirty, checkoutChanged}) {
       if (plugin && patch?.length && !patch.some(item => item.plugins.includes(plugin))) configured = false;
       const proof = observations.find(row => row.assemblyId === id && row.componentId === componentId);
       return {componentId, status: proof?.status ?? 'unknown', evidence: proof?.evidence, observedAt:proof?.observedAt,
-        ...(proof?.source ? {source:proof.source} : {})};
+        ...(proof?.source ? {source:proof.source,sourceLabel:sourceLabels[proof.source]} : {})};
     });
     return {id, host, profile, paths, configured, members};
   });
@@ -66,6 +53,13 @@ function inspect(snapshot,previous,prior) {
   // An architecture diagram may cite a plugin's source to explain its host.
   // Only infer service ownership from those citations without explicit paths.
   const claimed = new Set(scan?.components.filter(row => components.some(c => claims(c,row.path))).map(row => row.path));
+  // A test double applies only to this service in one reviewed source blob.
+  // It cannot satisfy a production dependency or exempt other calls in that file.
+  const reviewedFixture = (contract,componentId,file) =>
+    dirty === false && checkoutChanged === false && scan?.truncated === false && scan.sources?.includes(file) &&
+    contract.fixtureProviders?.some(f => f.componentId === componentId && f.file === file &&
+      architecture?.nodes.some(node => node.id === componentId &&
+        node.paths.some(p => p.path === file && p.blob === f.blob)));
   const assets = quality?.testAssets ?? [];
   const registeredTests = new Set([...cases.map(c => c.file), ...assets.map(a => a.file)]);
   const scannedTests = new Set(scan?.tests);
@@ -168,7 +162,7 @@ function inspect(snapshot,previous,prior) {
         }
       }
       for (const service of row.provides) {
-        if (!contracts.some(k => k.id === service && k.providerId === c.id)) {
+        if (!contracts.some(k => k.id === service && (k.providerId === c.id || reviewedFixture(k,c.id,row.path)))) {
           add('contracts',keyOf('provide',c.id,service),row.path,'发现可能漏登的提供关系 ' + service,'核实服务合同和提供方。');
         }
       }
@@ -224,6 +218,12 @@ function inspect(snapshot,previous,prior) {
   }
   for (const item of contracts) {
     const {id, consumers, providerId, external, version} = item;
+    for (const {componentId,file} of item.fixtureProviders ?? []) {
+      if (!scan?.components.some(c => c.path === file && c.provides.includes(id))) {
+        add('contracts',keyOf('fixture',componentId,id,file),file,'未找到登记的验收夹具提供关系 ' + id,
+          '核对夹具文件与提供的接口，确认移除后再更新登记。');
+      }
+    }
     if (!providerId && !external && consumers.some(c => !c.optional)) {
       add('contracts',keyOf('provider',id),id,'必需接口缺少提供方','补充 providerId 或确认由外部提供。');
     }

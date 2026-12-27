@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {closeSync,constants,fstatSync,openSync,readFileSync,realpathSync} from 'node:fs';
 import {join} from 'node:path';
-import {relativeFile,validateCatalog} from '@xieshu-v2/quality-center/catalog';
+import {relativeFile,validateCatalog} from '@quality-center/contract';
 
 const key = ({file,name}) => JSON.stringify([file,name]);
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -39,7 +39,7 @@ export function applyRegistration(catalog, candidates, entries) {
     return {id,file,name,level,behaviorIds};
   });
   const next = {...catalog,cases:[...catalog.cases,...additions]};
-  validateCatalog(next,{importOnly:true});
+  validateCatalog(next);
   return next;
 }
 

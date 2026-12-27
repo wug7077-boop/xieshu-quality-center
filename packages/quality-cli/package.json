@@ -1,7 +1,6 @@
 {
-  "name": "@xieshu-v2/quality-cli",
+  "name": "@quality-center/cli",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "bin": {
     "quality-center": "./cli.mjs"
@@ -11,13 +10,9 @@
     "./cli": "./cli.mjs",
     "./adapters": "./adapters/index.mjs",
     "./adapters/node": "./adapters/node.mjs",
-    "./archive-dependencies": "./archive-dependencies.mjs",
-    "./assertion-experiment": "./assertion-experiment.mjs",
     "./baseline": "./baseline.mjs",
     "./baseline-coverage": "./baseline-coverage.mjs",
-    "./baseline-experiment": "./baseline-experiment.mjs",
     "./business-diagnostic": "./business-diagnostic.mjs",
-    "./business-experiment": "./business-experiment.mjs",
     "./catalog": "./catalog.mjs",
     "./center": "./center.mjs",
     "./checkout": "./checkout.mjs",
@@ -31,26 +26,27 @@
     "./pilot": "./pilot.mjs",
     "./protection-policy": "./protection-policy.mjs",
     "./remediate": "./remediate.mjs",
-    "./replay-fix": "./replay-fix.mjs",
     "./scan": "./scan.mjs",
     "./service": "./service.mjs",
     "./service-pass": "./service-pass.mjs",
     "./sync": "./sync.mjs",
     "./task-progress": "./task-progress.mjs",
-    "./tunnel-packed": "./tunnel-packed.mjs",
-    "./tunnel-protection": "./tunnel-protection.mjs",
-    "./tunnel-sample": "./tunnel-sample.mjs",
     "./verify-dispatch": "./verify-dispatch.mjs",
     "./verify-response": "./verify-response.mjs",
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@xieshu-v2/quality-center": "0.1.0",
-    "@xieshu-v2/quality-runtime": "0.1.0",
+    "@quality-center/contract": "1.1.0",
+    "@quality-center/workbench": "0.1.0",
+    "@quality-center/runtime": "0.1.0",
     "typescript": "5.9.3",
     "yaml": "2.9.1"
   },
   "engines": {
     "node": ">=24"
-  }
+  },
+  "files": [
+    "*.mjs",
+    "adapters"
+  ]
 }

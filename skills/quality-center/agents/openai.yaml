@@ -1,0 +1,6 @@
+interface:
+  display_name: "测试中心接入"
+  short_description: "手动建立组件与用例关联、采集测试证据并分析复测范围"
+  default_prompt: "请使用 $quality-center 将当前项目接入测试中心，列出待确认的映射和复测范围。"
+policy:
+  allow_implicit_invocation: false

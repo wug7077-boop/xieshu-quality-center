@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { localSelectorFiles as files } from '@xieshu-v2/quality-center/governance';
+import { localSelectorFiles as files } from '@quality-center/contract';
 import { declaration, kinds, lockedVersion, packageName } from '../dependencies.mjs';
 import { observeFile } from './node.mjs';
 

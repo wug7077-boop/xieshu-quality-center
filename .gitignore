@@ -1,4 +1,6 @@
 node_modules/
-.xieshu/
+.quality-center/projects.json
+.quality-center/inbox/
+.quality-center/reports/
 *.log
 .DS_Store

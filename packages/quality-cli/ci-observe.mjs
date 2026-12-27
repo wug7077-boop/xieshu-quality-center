@@ -7,6 +7,7 @@ import {join,resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {ciPlan,verifyDeliveryCheckout,mergeShards} from './ci.mjs';
 import {checkout} from './checkout.mjs';
+import {catalogPath} from './paths.mjs';
 
 export function observationPlan(env,payload,bytes,revision) {
   const receipt = JSON.parse(env.RECEIPT_JSON);
@@ -48,8 +49,12 @@ export function observe(root,env,bytes) {
 
 if (import.meta.main) {
   const {values} = parseArgs({options:{catalog:{type:'string'},'catalog-generator':{type:'string'}}});
-  const bytes = values.catalog
-    ? readFileSync(resolve(process.cwd(),values.catalog))
-    : execFileSync(process.execPath,[resolve(process.cwd(),values['catalog-generator'] ?? 'scripts/xieshu-quality/xieshu-sample.mjs'),'--local-only']);
+  if (values.catalog !== undefined && values['catalog-generator'] !== undefined) {
+    throw new Error('请仅指定 --catalog 或 --catalog-generator');
+  }
+  // Never infer a script to execute from a project or a host checkout.
+  const bytes = values['catalog-generator'] !== undefined
+    ? execFileSync(process.execPath, [resolve(values['catalog-generator']), '--local-only'])
+    : readFileSync(values.catalog ?? catalogPath(process.cwd()));
   observe(process.cwd(),process.env,bytes);
 }

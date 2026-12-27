@@ -3,9 +3,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { compareInterfaces } from '@xieshu-v2/quality-center/interfaces';
-import { normalizeVerification } from '@xieshu-v2/quality-center/records';
-import { validateCatalog } from './catalog.mjs';
+import { compareInterfaces } from '@quality-center/workbench/interfaces';
+import { normalizeVerification } from '@quality-center/workbench/records';
+import { validateCatalog } from '@quality-center/contract';
 
 const digest = data => createHash('sha256').update(data).digest('hex');
 const types = ['boolean','string','number','null','array','object'];
@@ -30,7 +30,7 @@ function verify(options) {
   const {interfaceId, repository, schemaVersion, required, version:contractVersion} = JSON.parse(contractBytes);
   const catalogBytes = readFileSync(options.catalog);
   const catalog = JSON.parse(catalogBytes);
-  validateCatalog(catalog, {importOnly:true});
+  validateCatalog(catalog);
   const responseBytes = readFileSync(options.receipt);
   const receipt = JSON.parse(responseBytes);
   const {headSha, source, observedAt, providerVersion} = receipt;

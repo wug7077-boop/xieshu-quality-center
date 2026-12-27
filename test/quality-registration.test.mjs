@@ -5,8 +5,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {normalizeSnapshot} from '@xieshu-v2/quality-center/records';
-import {registrationPlan} from '@xieshu-v2/quality-center/governance';
+import {normalizeSnapshot} from '@quality-center/workbench/records';
+import {registrationPlan} from '@quality-center/workbench/governance';
 import {registrationPanel} from '../packages/quality-center/client/portfolio.js';
 
 const file = 'tests/test_temperature.py';

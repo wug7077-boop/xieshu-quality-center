@@ -1,10 +1,10 @@
 import {mkdir,realpath} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {parseArgs} from 'node:util';
-import {ownerExited} from '@xieshu-v2/quality-runtime/files';
-import {requireQualityHost} from '@xieshu-v2/quality-runtime/host';
-import {editPolicy,finishPass,initialPolicy,readPolicy} from '@xieshu-v2/quality-runtime/policy';
-import {publicStatus,validateSchedule} from '@xieshu-v2/quality-runtime/status';
+import {ownerExited} from '@quality-center/runtime/files';
+import {requireQualityHost} from '@quality-center/runtime/host';
+import {editPolicy,finishPass,initialPolicy,readPolicy} from '@quality-center/runtime/policy';
+import {publicStatus,validateSchedule} from '@quality-center/runtime/status';
 import {targets} from './onboard.mjs';
 
 const actions=['configure','start','stop','status','run-now','remove'];

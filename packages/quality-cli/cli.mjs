@@ -1,52 +1,59 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+#!/usr/bin/env node
+import metadata from './package.json' with { type:'json' };
+import { catalogPath, defaultCenter, ensureCatalogDirectory } from './paths.mjs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
-import { validateCatalog } from '@xieshu-v2/quality-center/catalog';
-import { requireQualityHost } from '@xieshu-v2/quality-runtime/host';
-import { regressionPlan, businessProtection, businessSummary } from '@xieshu-v2/quality-center/impact';
-import { deliveryFor, isEarlier, previousFor, recordIssues, roundKind, roundLabels } from '@xieshu-v2/quality-center/projection';
-import { auditProject, qualityPortfolio, registrationPlan, templates } from '@xieshu-v2/quality-center/governance';
-import { dataFreshness, issueTrackingPortfolio } from '@xieshu-v2/quality-center/issue-tracking';
+import { schemaVersion, validateCatalog, catalogDigest, templates, governanceOf } from '@quality-center/contract';
+import { evidenceAdapter } from '@quality-center/workbench/evidence';
+import { validateFiles } from '@quality-center/contract/cli';
+import { requireQualityHost } from '@quality-center/runtime/host';
+import { regressionPlan, businessProtection, businessSummary } from '@quality-center/workbench/impact';
+import { deliveryFor, isEarlier, previousFor, recordIssues, roundKind, roundLabels } from '@quality-center/workbench/projection';
+import { auditProject, qualityPortfolio, registrationPlan } from '@quality-center/workbench/governance';
+import { dataFreshness, issueTrackingPortfolio } from '@quality-center/workbench/issue-tracking';
 import { scanProject } from './scan.mjs';
-import { assessmentDigests, normalizeBusinessBaseline, normalizeSnapshot, readQualityRecords, governanceOf } from '@xieshu-v2/quality-center/records';
+import { assessmentDigests, normalizeBusinessBaseline, normalizeSnapshot, readQualityRecords } from '@quality-center/workbench/records';
 import { collect, discover, registrationInventory, selectorInventory, validateSelectors } from './adapters/index.mjs';
 import { registrationDraft, registerDraft, registerRules, verifyRegistrationFiles } from './enrollment.mjs';
 import { architecture, checkout, trackedFiles } from './checkout.mjs';
 import { ciPlan, bindPlan, shardReceipt, mergeShards, verifyDeliveryCheckout } from './ci.mjs';
 import { importRecords } from './center.mjs';
 import { beginRound, finishRound, refreshMainline } from './mainline.mjs';
-import { readDependencies } from './dependencies.mjs';
+import { readDependencies, mergeDependencies } from './dependencies.mjs';
 
-const defaultCenter = () => path.resolve(process.cwd(), '.xieshu/reports/engineering-quality/center');
 const usage = [
-  'xieshu quality --version',
-  'xieshu quality init [--root DIR] [--adapter node|python] [--template FILE] [--templates node,module,plugin] [--catalog FILE]',
-  'xieshu quality discover [--root DIR] [--adapter node|python] [--output FILE]',
-  'xieshu quality enroll [--root DIR] [--catalog FILE] [--review FILE | --rules FILE] --output FILE',
-  'xieshu quality doctor [--root DIR] [--catalog FILE] [--observations FILE]',
-  'xieshu quality ci-plan --catalog FILE --repository OWNER/REPO --head SHA --trigger pull_request|approved_retest|merge_group --run ID --runtime LABEL [--delivery FILE [--pr NUMBER]] [--shards N] [--root DIR] --output FILE',
-  'xieshu quality ci-merge --plan FILE --catalog FILE --receipts DIR --output FILE',
-  'xieshu quality self --output FILE [--round development|mainline] [--directory DIR]',
-  'xieshu quality collect [--whole-files] [--jobs 1..8] [--round mainline|development|pr|experiment | --ci-plan FILE --shard N] [--root DIR] [--catalog FILE] [--interfaces FILE] [--observations FILE] [--output FILE] [--directory DIR]',
-  'xieshu quality business --report FILE [--baseline FILE] [--previous FILE] [--directory DIR] [--component ID] [--contract ID] [--dependency NAME] [--output FILE]',
-  'xieshu quality impact --report FILE [--previous FILE] [--component ID] [--contract ID] [--dependency npm/NAME] [--directory DIR]',
-  'xieshu quality plan --report FILE [--previous FILE | --directory DIR] [--output FILE]',
-  'xieshu quality patrol --report FILE [--previous FILE | --directory DIR] [--output FILE]',
-  'xieshu quality onboard --registry FILE [--workspace DIR] [--config FILE] --output FILE',
-  'xieshu quality remediate list --repository OWNER/REPO [--directory DIR]',
-  'xieshu quality remediate preview --repository OWNER/REPO --group ID --action analyze|deliver [--issue N] [--directory DIR]',
-  'xieshu quality remediate dispatch --repository OWNER/REPO --group ID --action analyze|deliver [--issue N] --config FILE --confirm SHA256 [--registry FILE] [--directory DIR]（真实委派）',
-  'xieshu quality remediate refresh [--registry FILE] [--config FILE] [--directory DIR] [--offline]',
-  'xieshu quality service configure [--registry FILE] [--config FILE] [--directory DIR] [--mode refresh|collect] [--interval MINUTES] [--timeout MINUTES] [--retest-after MINUTES] [--offline]',
-  'xieshu quality service start|stop|status|run-now|remove [--registry FILE]（由同名册的 xieshu daemon 托管）',
-  'xieshu quality sync [--registry FILE] [--config FILE] [--mode refresh|collect|retest] [--interval MINUTES] [--retest-after MINUTES] [--directory DIR] [--offline]',
-  'xieshu quality mainline [--root DIR] [--directory DIR] [--offline]',
-  'xieshu quality overview [--kind mainline|development|pr|experiment|legacy|all] [--directory DIR]',
+  'quality-center --version',
+  'quality-center validate [--catalog FILE] [--report FILE]',
+  'quality-center init [--root DIR] [--adapter node|python] [--template FILE] [--templates node,module,plugin] [--catalog FILE]',
+  'quality-center discover [--root DIR] [--adapter node|python] [--output FILE]',
+  'quality-center enroll [--root DIR] [--catalog FILE] [--review FILE | --rules FILE] --output FILE',
+  'quality-center doctor [--root DIR] [--catalog FILE] [--observations FILE]',
+  'quality-center ci-plan --catalog FILE --repository OWNER/REPO --head SHA --trigger pull_request|approved_retest|merge_group --run ID --runtime LABEL [--delivery FILE [--pr NUMBER]] [--shards N] [--root DIR] --output FILE',
+  'quality-center ci-merge --plan FILE --catalog FILE --receipts DIR --output FILE',
+  'quality-center self --output FILE [--round development|mainline] [--directory DIR]',
+  'quality-center collect [--whole-files] [--jobs 1..8] [--round mainline|development|pr|experiment | --ci-plan FILE --shard N] [--root DIR] [--catalog FILE] [--interfaces FILE] [--observations FILE] [--output FILE] [--directory DIR]',
+  'quality-center business --report FILE [--baseline FILE] [--previous FILE] [--directory DIR] [--component ID] [--contract ID] [--dependency NAME] [--output FILE]',
+  'quality-center impact --report FILE [--previous FILE] [--component ID] [--contract ID] [--dependency npm/NAME] [--directory DIR]',
+  'quality-center plan --report FILE [--previous FILE | --directory DIR] [--output FILE]',
+  'quality-center patrol --report FILE [--previous FILE | --directory DIR] [--output FILE]',
+  'quality-center onboard --registry FILE [--workspace DIR] [--config FILE] --output FILE',
+  'quality-center remediate list --repository OWNER/REPO [--directory DIR]',
+  'quality-center remediate preview --repository OWNER/REPO --group ID --action analyze|deliver [--issue N] [--directory DIR]',
+  'quality-center remediate dispatch --repository OWNER/REPO --group ID --action analyze|deliver [--issue N] --config FILE --confirm SHA256 [--registry FILE] [--directory DIR]（真实委派）',
+  'quality-center remediate refresh [--registry FILE] [--config FILE] [--directory DIR] [--offline]',
+  'quality-center service configure [--registry FILE] [--config FILE] [--directory DIR] [--mode refresh|collect] [--interval MINUTES] [--timeout MINUTES] [--retest-after MINUTES] [--offline]',
+  'quality-center service start|stop|status|run-now|remove [--registry FILE]（由可选宿主的巡检进程托管）',
+  'quality-center sync [--registry FILE] [--config FILE] [--mode refresh|collect|retest] [--interval MINUTES] [--retest-after MINUTES] [--directory DIR] [--offline]',
+  'quality-center mainline [--root DIR] [--directory DIR] [--offline]',
+  'quality-center overview [--kind mainline|development|pr|experiment|legacy|all] [--directory DIR]',
   'collect 默认采集开发轮次。mainline 核对远端默认分支并保存本机基准。overview 默认只看已核对的主线版本。',
-  'xieshu quality mcp [--directory DIR]（只读标准输入输出）',
-  'xieshu quality publish [--report FILE [--delivery-digest SHA256]] [--links FILE] [--business FILE] [--experiment FILE] [--shadow FILE] [--verification FILE] [--assessment FILE] [--directory DIR] [--offline]',
-  '默认清单在目标仓 .xieshu/quality/project.json。显式文件路径相对调用目录。publish 只写本机测试中心。',
+  'quality-center serve [--directory DIR] [--port 0..65535]（本机只读工作台）',
+  'quality-center mcp [--directory DIR]（只读标准输入输出）',
+  'quality-center publish [--report FILE [--catalog FILE] [--delivery-digest SHA256]] [--links FILE] [--business FILE] [--experiment FILE] [--shadow FILE] [--verification FILE] [--assessment FILE] [--directory DIR] [--offline]',
+  '默认清单在目标仓 .quality-center/project.json。显式文件路径相对调用目录。publish 只写本机测试中心。',
+  'self、onboard、名册同步和整改委派需要注册对应的宿主能力。独立巡检使用 sync --config FILE。',
   '仅在可信检出执行 collect。退出码 1 表示有待复核项，2 表示操作失败。',
 ].join('\n');
 const options = {
@@ -58,12 +65,12 @@ const options = {
   doctor: ['root', 'catalog', 'observations'], collect: ['whole-files','jobs','round','ci-plan','shard','root', 'catalog', 'interfaces', 'observations', 'output','directory'],
   business: ['report','baseline','previous','component','contract','dependency','directory','output'],
   impact: ['report', 'previous', 'component', 'contract', 'dependency', 'directory'],
-  plan: ['report','previous','directory','output'], overview: ['directory','kind'], mcp: ['directory'],
+  plan: ['report','previous','directory','output'], overview: ['directory','kind'], mcp: ['directory'], serve: ['directory', 'port'],
   onboard: ['registry','workspace','config','output'],
   sync: ['registry','config','mode','interval','retest-after','directory','offline'],
   mainline: ['root','directory','offline'],
   patrol: ['report','previous','directory','output'],
-  publish: ['links','delivery-digest','business','verification','report', 'experiment', 'shadow', 'assessment', 'directory', 'offline'],
+  publish: ['catalog','links','delivery-digest','business','verification','report', 'experiment', 'shadow', 'assessment', 'directory', 'offline'],
 };
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const show = value => console.log(JSON.stringify(value, null, 2));
@@ -71,15 +78,6 @@ function save(file, value) {
   if (!file) return show(value);
   const pretty = JSON.stringify(value, null, 2);
   writeFileSync(file, (Buffer.byteLength(pretty) >= 2 ** 20 ? JSON.stringify(value) : pretty) + '\n', {flag: 'wx'});
-}
-
-function defaultDirectory(root) {
-  let dir = root;
-  for (const name of ['.xieshu', 'quality']) {
-    dir = path.join(dir, name);
-    if (!existsSync(dir)) mkdirSync(dir);
-    if (!lstatSync(dir).isDirectory()) throw new Error('默认配置目录不能是符号链接或文件');
-  }
 }
 
 function adapterOf(root, selected) {
@@ -129,7 +127,7 @@ function saveReport(report, output, missing = []) {
 
 function inspect(root, catalog, adapter, revision) {
   if (catalog.repository !== revision.repository) throw new Error('清单与检出仓库不匹配');
-  validateCatalog(catalog, {importOnly: true});
+  validateCatalog(catalog);
   validateSelectors(adapter, {cases:catalog.cases.filter(localCase)});
   const execution = executionScope(catalog);
   const {unmapped,unlinked} = mappings(catalog);
@@ -143,23 +141,7 @@ function inspect(root, catalog, adapter, revision) {
       missing.length || unmapped.length || unlinked.length)};
 }
 
-function mergeDependencies(found, declared = [], adapter) {
-  // A manifest supplies consumer links. A dynamic observation takes precedence
-  // over a stale pinned version in the mapping.
-  const rows = [...found], unresolvedDependencies = [];
-  for (const item of declared) {
-    const index = rows.findIndex(row => (row.ecosystem ?? 'npm') === (item.ecosystem ?? 'npm') &&
-      row.source === item.source && row.name === item.name && (row.kind === item.kind || row.ecosystem === 'pypi'));
-    const collectedSource = adapter === 'python' ? item.ecosystem === 'pypi' && item.source === 'requirements.txt'
-      : (item.ecosystem ?? 'npm') === 'npm';
-    if (index >= 0) rows[index] = {...item, version: rows[index].version, declared: rows[index].declared};
-    else if (collectedSource) unresolvedDependencies.push(item);
-    else rows.push(item);
-  }
-  return {dependencies: rows, unresolvedDependencies};
-}
-
-async function comparison(values,{records,standalone=false}={}) {
+async function comparison(values,{records,standalone=false,center=defaultCenter()}={}) {
   if (!values.report) throw new Error('请提供 --report');
   const current = normalizeSnapshot(read(values.report));
   const repository = current.catalog.repository;
@@ -188,9 +170,10 @@ export async function runQualityCli([action, ...args], { host, defaultCenterDir 
   const center = defaultCenterDir ?? defaultCenter();
   if (!action || ['help', '-h', '--help'].includes(action) || args.includes('--help')) return console.log(usage);
   if (action === '--version' && !args.length) {
-    const {version} = read(new URL(import.meta.resolve('@xieshu-v2/quality-center/package.json')));
-    return show({tool: 'xieshu quality', version, schemaVersion: 1});
+    const {version} = metadata;
+    return show({tool: 'quality-center', version, schemaVersion});
   }
+  if (action === 'validate') return show(validateFiles(args, evidenceAdapter()));
   if (action==='remediate') {
     const {runRemediation}=await import('./remediate.mjs');
     return show(await runRemediation(args,center,{host}));
@@ -202,6 +185,9 @@ export async function runQualityCli([action, ...args], { host, defaultCenterDir 
   if (!Object.hasOwn(options, action)) throw new Error(usage);
   let {values,tokens} = parseArgs({args, tokens:true, options: Object.fromEntries(options[action].map(key =>
     [key, {type: ['offline','whole-files'].includes(key) ? 'boolean' : 'string'}]))});
+  if (action==='publish' && new Set(tokens.map(t=>t.name)).size !== tokens.length) {
+    throw new Error('导入选项不能重复');
+  }
   if (tokens.filter(t=>t.name==='kind' || t.name==='round').length > 1) throw new Error('请仅指定一次轮次分类');
   let self;
   let selfCollector;
@@ -214,7 +200,7 @@ export async function runQualityCli([action, ...args], { host, defaultCenterDir 
   }
   if (action === 'plan' || action === 'patrol') {
     if (values.previous !== undefined && values.directory !== undefined) throw new Error('请选择对照文件或快照目录');
-    const {current,previous,issues} = await comparison(values,{standalone:action === 'plan' && values.directory === undefined});
+    const {current,previous,issues} = await comparison(values,{center,standalone:action === 'plan' && values.directory === undefined});
     if (action === 'plan') return save(values.output,registrationPlan(current,previous));
     const {groups,scope,mode,...result} = registrationPlan(current,previous);
     save(values.output,{...result,mode:'quality-patrol',kind:roundKind(current),issues});
@@ -224,6 +210,12 @@ export async function runQualityCli([action, ...args], { host, defaultCenterDir 
   if (action === 'ci-merge') {
     const report = mergeShards(read(values.plan),readFileSync(values.catalog),values.receipts);
     return saveReport(report,values.output);
+  }
+  if (action === 'serve') {
+    if (values.port !== undefined && !/^(0|[1-9]\d{0,4})$/.test(values.port)) throw new Error('请指定有效端口');
+    const {startQualityServer} = await import('@quality-center/workbench');
+    const service = await startQualityServer({directory:path.resolve(values.directory ?? center),port:Number(values.port ?? 0)});
+    return show({url:service.url});
   }
   if (action === 'mcp') {
     const {serveQuality} = await import('./mcp.mjs');
@@ -285,11 +277,11 @@ export async function runQualityCli([action, ...args], { host, defaultCenterDir 
     });
   }
   if (action === 'publish') return importRecords({directory: center, ...values});
-  if (action === 'impact') return impact(values);
+  if (action === 'impact') return impact({directory:center,...values});
 
   const root = realpathSync(values.root ?? '.');
   const revision = checkout(root);
-  const file = values.catalog ?? path.join(root, '.xieshu/quality/project.json');
+  const file = values.catalog ?? catalogPath(root);
   if (action === 'ci-plan') {
     if (values.pr !== undefined && (!values.delivery || !/^[1-9]\d*$/.test(values.pr))) throw new Error('请提供交付原件和有效 PR 编号');
     if (values.delivery !== undefined) {
@@ -319,7 +311,7 @@ export async function runQualityCli([action, ...args], { host, defaultCenterDir 
     }
     if (catalog.sourceSha === '0'.repeat(40)) catalog.sourceSha = revision.headSha;
     inspect(root, catalog, adapter, revision);
-    if (!values.catalog) defaultDirectory(root);
+    if (!values.catalog) ensureCatalogDirectory(root);
     save(file, catalog);
     return show({file, repository: catalog.repository, adapter, cases: catalog.cases.length});
   }
@@ -372,8 +364,12 @@ export async function runQualityCli([action, ...args], { host, defaultCenterDir 
     tracked:trackedFiles(root, headSha, paths), observations:values.observations ? read(values.observations) : undefined,
   },catalog,headSha);
   const review = audit => Boolean(catalog.quality && audit.findings.length);
+  const changedSinceScan = () => {
+    const after = checkout(root);
+    return Object.keys(revision).some(key => revision[key] !== after[key]) || !bytes.equals(readFileSync(file));
+  };
   if (action === 'doctor') {
-    const audit = auditProject({catalog, architecture:model, governance, ...linked, ...revision});
+    const audit = auditProject({catalog, architecture:model, governance, ...linked, ...revision, checkoutChanged:changedSinceScan()});
     const needsReview = diagnostic.needsReview || review(audit);
     show({...diagnostic, needsReview, audit, scan:governance.scan});
     if (needsReview) process.exitCode = 1;
@@ -414,12 +410,11 @@ export async function runQualityCli([action, ...args], { host, defaultCenterDir 
     if (round?.kind === 'mainline') await finishRound(root,revision,round,directory);
   }
   const {files, runtime} = result;
-  const after = checkout(root);
-  const checkoutChanged = Object.keys(revision).some(key => revision[key] !== after[key]) || !bytes.equals(readFileSync(file));
-  if (self && checkoutChanged) throw new Error('协枢采集期间检出或清单发生变化');
+  const checkoutChanged = changedSinceScan();
+  if (self && checkoutChanged) throw new Error('宿主自采期间检出或清单发生变化');
   const report = normalizeSnapshot({schemaVersion: 1, mode: 'project-report', headSha,
     runId, round, startedAt, dirty: revision.dirty, checkoutChanged, catalog, files, runtime,
-    catalogDigest: createHash('sha256').update(bytes).digest('hex'), node: process.version,
+    catalogDigest: catalogDigest(bytes), node: process.version,
     observation, governance, ...linked, architecture: model});
   if (binding) {
     save(values.output,shardReceipt(binding,report));

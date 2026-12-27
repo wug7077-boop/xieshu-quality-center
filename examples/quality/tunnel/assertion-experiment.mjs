@@ -6,9 +6,9 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFile
 import { devNull, tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { compareInterfaces } from '@xieshu-v2/quality-center/interfaces';
-import { checkout } from './checkout.mjs';
-import { validateCatalog } from './catalog.mjs';
+import { compareInterfaces } from '@quality-center/workbench/interfaces';
+import { checkout } from '@quality-center/cli/checkout';
+import { validateCatalog } from '@quality-center/contract';
 
 const digest = data => createHash('sha256').update(data).digest('hex');
 const targets = {

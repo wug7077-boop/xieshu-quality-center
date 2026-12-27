@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {businessProtection} from '@xieshu-v2/quality-center/impact';
-import {qualityPortfolio,remediationDraft} from '@xieshu-v2/quality-center/governance';
+import {businessProtection} from '@quality-center/workbench/impact';
+import {qualityPortfolio,remediationDraft} from '@quality-center/workbench/governance';
 import {roundLabels,selectedRuns} from '../packages/quality-center/client/projection.js';
 import {businessPanel,businessRetest,governanceLink,navigation,tabs,draftPanel,overviewPanel} from '../packages/quality-center/client/portfolio.js';
 
 const repo = 'acme/temperature';
-const target = '/xieshu/repo-governance/';
+const target = '/tools/governance/';
 const file = 'tests/test_temperature.py';
 function snapshot(runId='r2',day=2,repository=repo) {
   const catalog = JSON.parse(readFileSync(new URL('../examples/quality/python/quality.json',import.meta.url)));
@@ -30,9 +30,9 @@ test('五个业务入口保留全部旧页签，只有同宿主登记的治理�
     assert.ok(html.includes('data-value="' + key + '" aria-current="page"'));
   }
   const html = governanceLink(repo,target);
-  assert.match(html,/href="\/xieshu\/repo-governance\/\?repository=acme%2Ftemperature&amp;pillar=test"/);
+  assert.match(html,/href="\/tools\/governance\/\?repository=acme%2Ftemperature&amp;pillar=test"/);
   assert.match(html,/仅按仓库关联.*核版本/);
-  for (const path of [null,'https://untrusted.example/',target+'?x']) assert.equal(governanceLink(repo,path),'');
+  for (const path of [null,'https://untrusted.example/',target+'?x','//other.host','/../outside','/go%2f','/bad\\path','/tool#anchor']) assert.equal(governanceLink(repo,path),'');
   assert.equal(governanceLink('local/temperature',target),'');
 });
 

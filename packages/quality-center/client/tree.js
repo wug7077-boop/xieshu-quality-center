@@ -42,7 +42,7 @@ function hostBranches(path, component, assemblies) {
     const member = assembly.members.find(m => m.componentId === component.id);
     if (!member) return [];
     const prefix = [...path,'assembly',assembly.id];
-    const statusLabel = runtimeLabels[member.status] + (member.source === 'local-cordis' ? ' · 本机临时装配' : '');
+    const statusLabel = runtimeLabels[member.status] + (member.sourceLabel ? ' · ' + member.sourceLabel : '');
     return [branch('assembly', prefix, assembly.host + ' · ' + assembly.profile, [], [
       field(prefix,'config','装配配置',assembly.paths.join('\n') || '未登记'),
       field(prefix,'status','实际加载状态',statusLabel),

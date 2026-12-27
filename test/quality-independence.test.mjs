@@ -11,8 +11,8 @@ import {
   requireQualityHost,
   validateQualityHost,
   withQualityHost,
-} from '@xieshu-v2/quality-runtime/host';
-import { readQualityRecords } from '@xieshu-v2/quality-center/records';
+} from '@quality-center/runtime/host';
+import { readQualityRecords } from '@quality-center/workbench/records';
 import { targets } from '../packages/quality-cli/onboard.mjs';
 import { refreshTasks } from '../packages/quality-cli/task-progress.mjs';
 
@@ -31,7 +31,7 @@ test('独立测试中心 CLI 在无宿主适配器时可离线完成盘点、采
 
   const version = run(['--version']);
   assert.equal(version.status, 0, version.stderr);
-  assert.equal(JSON.parse(version.stdout).tool, 'xieshu quality');
+  assert.equal(JSON.parse(version.stdout).tool, 'quality-center');
 
   const sampleRoot = join(dir, 'temperature');
   cpSync(pythonExample, sampleRoot, { recursive: true });
@@ -60,7 +60,10 @@ test('独立测试中心 CLI 在无宿主适配器时可离线完成盘点、采
   assert.equal(JSON.parse(readFileSync(report, 'utf8')).catalog.repository, 'local/temperature');
 
   const center = join(dir, 'center');
-  const publishRes = run(['publish', '--report', report, '--directory', center, '--offline']);
+  const checked = run(['validate', '--catalog', join(sampleRoot, 'quality.json'), '--report', report]);
+  assert.equal(checked.status, 0, checked.stderr);
+  assert.equal(JSON.parse(checked.stdout).catalogMatched, true);
+  const publishRes = run(['publish', '--catalog', join(sampleRoot, 'quality.json'), '--report', report, '--directory', center, '--offline']);
   assert.equal(publishRes.status, 0, publishRes.stderr);
   const overviewRes = run(['overview', '--kind', 'all', '--directory', center]);
   assert.equal(overviewRes.status, 0, overviewRes.stderr);
@@ -156,4 +159,30 @@ test('宿主适配器契约校验能力签名，注入自定义宿主可驱动�
     projects: [{ repository: 'acme/demo', root: repoRoot }],
   }));
   await assert.rejects(targets({ config: plainConfig, registry: join(dir, 'virtual-registry') }), /宿主适配器/);
+});
+
+test('同一进程并发接入两个宿主时，项目权限、主机身份和异常退出各自隔离', async () => {
+  const prior = getQualityHost();
+  const gate = Promise.withResolvers();
+  const running = Promise.withResolvers();
+  const one = withQualityHost({name:'one',listActiveProjects:()=>['org/first']}, async () => {
+    await gate.promise;
+    const name = getQualityHost().name;
+    const projects = requireQualityHost(undefined,'listActiveProjects')();
+    running.resolve();
+    return {name, projects};
+  });
+  const two = withQualityHost({name:'two',listActiveProjects:()=>['org/second']}, async () => {
+    gate.resolve();
+    await running.promise;
+    return getQualityHost()?.name;
+  });
+  const result = await Promise.all([one,two]);
+  assert.deepEqual(result, [{name:'one',projects:['org/first']},'two']);
+  await withQualityHost({name:'outer'},async () => {
+    await withQualityHost(null, async () => assert.equal(getQualityHost(),null));
+    await assert.rejects(withQualityHost({name:'temporary'}, async () => {throw new Error('test');}), /test/);
+    assert.equal(getQualityHost().name,'outer');
+  });
+  assert.equal(getQualityHost(),prior);
 });

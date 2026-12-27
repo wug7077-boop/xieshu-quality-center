@@ -70,7 +70,7 @@ test('版本变化独立核对依赖的来源、版本与使用方，登记清�
 test('接口观测沿用命令对照结果，缺少本轮观测保留未取证，不推断删除或兼容', () => {
   const previous = snapshot();
   previous.observation = {schemaVersion:1, repository:'local/host', observedAt:'2026-12-12T00:00:00.000Z',
-    interfaces:[{id:'terminal show', componentIds:['driver'], dependency:'Orca CLI', version:'1.2',
+    interfaces:[{id:'terminal show', componentIds:['driver'], dependency:'Sensor CLI', version:'1.2',
       available:true, flags:['--json'], required:[], usage:'terminal show --json', helpDigest:'a'.repeat(64)}]};
   const current = structuredClone(previous);
   const probe = current.observation.interfaces[0];

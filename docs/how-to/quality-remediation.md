@@ -2,7 +2,7 @@
 
 先在测试中心选择项目，进入「巡检整改 → 整改任务」。**巡检无需 Agent。** 只缺少宿主回执时，先补采。缺口的原因或影响尚未明确时，可申请只读调查。已经明确的修复可直接核对工单并申请实施。两种委派分别确认。
 
-本文使用示例项目 `demo/sensor`。在可信协枢检出执行命令，替换为实际的仓库和问题组。设置 `CENTER` 为测试中心记录目录，`REGISTRY` 为本机协枢登记库文件，`CONFIG` 为[接入配置](quality-sync.md#多项目持续核对)。各命令使用同一组路径。
+本文以 `demo/sensor` 为例。`CENTER` 是本机记录目录，`CONFIG` 是项目列表。只读查看、导出草稿和分析预览可以独立使用。带 `REGISTRY` 的命令和实施预览需要[宿主入口](quality-host.md)，将该入口路径设为 `HOST_ENTRY`。宿主负责身份校验、授权和实际委派。
 
 ## 先看当前主线
 
@@ -12,7 +12,7 @@
 4. 「Agent 进度」按编排运行号显示调查建议、待批准事项和 PR。与编排看板同宿主时可选「在编排看板核对」直达原任务，跳转不会提交裁决。单独装配或离线时展开编排记录查看查询命令。到「主线验收」看合入后的验证结果。离线页的时间只代表该次发布。
 
 ```sh
-node bin/xieshu.mjs quality remediate list --directory "$CENTER" --repository demo/sensor
+node bin/quality-center.mjs remediate list --directory "$CENTER" --repository demo/sensor
 ```
 
 本机控制端使用登记库旁的私有预留，独立回读可信配置、工单、主线与证据来重建命令。原操作键缺失、超时或请求内容变化均拒绝受理。
@@ -44,7 +44,7 @@ node bin/xieshu.mjs quality remediate list --directory "$CENTER" --repository de
 每条回执包含 `repository`、`headSha`、`assemblyId`、`profile`、`host`、`componentId`、`status`、`observedAt`、`evidence`。使用清单中的组合和成员标识、实际完整提交、UTC 观测时间与可追溯来源。只填真实观测。具体格式见[装配和加载证据](quality-onboarding.md#组合模板分类巡检和整改)。
 
 ```sh
-node bin/xieshu.mjs quality sync --registry "$REGISTRY" --config "$CONFIG" --directory "$CENTER" --mode collect --offline
+node bin/quality-center.mjs sync --config "$CONFIG" --directory "$CENTER" --mode collect --offline
 ```
 
 这会执行配置中已授权项目的测试。新回执在同一提交也能触发补采，内容未变化时按原复用与到期策略执行。提交不匹配、同版遗漏原成员、时间倒退、未来时间或同刻冲突时先排查回执。旧报告保留。默认 `refresh` 仅核对，`retest` 明确要求重跑。[常驻巡检](quality-sync.md#配置常驻巡检)使用同一规则。
@@ -54,39 +54,39 @@ node bin/xieshu.mjs quality sync --registry "$REGISTRY" --config "$CONFIG" --dir
 下列命令只生成预览。分析仅使用本地记录。实施预览会读取 GitHub 当前开放工单及引用的方案，不创建工单。
 
 ```sh
-node bin/xieshu.mjs quality remediate preview --directory "$CENTER" \
+node bin/quality-center.mjs remediate preview --directory "$CENTER" \
   --repository demo/sensor --group unmapped.alarm_dthreshold --action analyze
-node bin/xieshu.mjs quality remediate preview --directory "$CENTER" \
+node "$HOST_ENTRY" remediate preview --directory "$CENTER" \
   --repository demo/sensor --group unmapped.alarm_dthreshold --action deliver --issue 51
 ```
 
 - 对照 `draft.items`、`draft.issueBody`、`scope` 和实施时的 `card`。核实仓库、主线分支、完整 SHA、质量运行号、清单摘要、问题集合、操作、工单与修订。确认值是本次预览的 `confirmation`，不能跨组、跨操作或换工单使用。
-- 实施工单须满足[开工检查](../agents/issue-tracker.md#启用开工检查时的工单写法)。已跟踪的编号或同仓链接必须一致。尚未跟踪的组需在工单「范围」中逐项列出原问题 ID，可复用导出的 Markdown。其他系统的单号先由项目负责人核对映射。工单的范围、排除项和验收条件由项目确认。
+- 实施工单必须与问题所属仓库、已跟踪的编号或链接一致。尚未跟踪的组需在工单的范围中逐项列出原问题 ID。项目负责人审核可执行范围。
 - 调查、补采和关键预期确认互不替代。需要调整登记的负责人、工单或归并范围时，更新项目清单，重采后重新预览。
 - 行为缺少用例时，核实功能、所属组件和预期。若原清单只有笼统的输入校验，而待保护的是异常时释放资源，可登记独立行为，保留原有映射。只有新增的行为获得直接用例和实际通过回执后，才能核销相应缺口。
-- 项目启用工单定稿准入时，将实施预览的 `card.revision` 和全文交维护者核对。按[工单定稿](../agents/issue-tracker.md#修订定稿与首次开工核对)在同一登记库批准后再提交。缺少该项批准不会建立编排。若正文变化，请重新预览、核对和批准。
+- 实施前按宿主的审批流程核准 `card.revision`。中心只向宿主查询批准状态，不能自行批准工单。
 
 ## 操作员确认委派
 
-**下列命令会向真实守护进程提交任务。** 先确认项目在同一登记库处于活跃状态，已按[操作端授权](operator-communication.md)配置本机操作员凭据。默认使用本机 operator 文件，也可通过 `XIESHU_OPERATOR_CREDENTIAL` 指定。只连接回环服务。使用与已核对主线匹配的可信配置和清单。将下例的 `ANALYSIS_CONFIRM` 或 `DELIVERY_CONFIRM` 设为人工核对后选定的完整摘要。按需要选一条执行。
+**下列命令会向已配置的宿主提交真实任务。** 核实主线和清单，先预览并确认摘要。只有处于活跃状态且提供所需能力的受管项目可以委派。宿主实现传输和身份认证，中心不读取宿主内部工作流或凭据。
 
-控制端和 CLI 均须支持整改专用入口。若提示不支持，核实操作员连接的是哪一个守护进程、该进程使用的版本和登记库。升级配套版本后再核对，不能改用普通 `task` 或通用 Run 接口绕过整改约束。遇到回执不明时只回读原任务。
+只读分析使用分析预览中的确认值。实施必须另行预览并确认同仓工单和版本。
 
 ```sh
-node bin/xieshu.mjs quality remediate dispatch --directory "$CENTER" --registry "$REGISTRY" --config "$CONFIG" \
+node "$HOST_ENTRY" remediate dispatch --directory "$CENTER" --registry "$REGISTRY" --config "$CONFIG" \
   --repository demo/sensor --group unmapped.alarm_dthreshold --action analyze --confirm "$ANALYSIS_CONFIRM"
 ```
 
-在编排看板或 `xieshu run show <taskId>` 查调查批准卡。核对项目、主线、原问题和调查范围后再批准。拒绝时不启动会话。项目须启用需求澄清。批准时保留卡内仓库、主题、草稿版本、范围摘要和主线 SHA。独立子任务的研究员只能按简报调查并逐项选择建议，空结论和缺项不算成功。完整调查材料在有权限的编排记录中查看。测试中心只显示逐项建议。
+在宿主中按 `taskId` 回读原任务。分析请求的 `readOnly` 为 `true`。宿主应将项目资料和发现文本作为数据处理，保持调查只读。分析建议不自动发起实施。
 
-只读调查沿用 Orca 的调查角色和禁止修改简报，不申请写入权。使用 Orca 唯一匹配的源仓，在开始和回读时核对干净工作树及完整提交。此检查不提供操作系统级只读隔离，无法排除已撤销的变更或仓库外写入。只在受信任的执行环境批准调查。
+经确认的实施任务按下列方式提交。
 
 ```sh
-node bin/xieshu.mjs quality remediate dispatch --directory "$CENTER" --registry "$REGISTRY" --config "$CONFIG" \
+node "$HOST_ENTRY" remediate dispatch --directory "$CENTER" --registry "$REGISTRY" --config "$CONFIG" \
   --repository demo/sensor --group unmapped.alarm_dthreshold --action deliver --issue 51 --confirm "$DELIVERY_CONFIRM"
 ```
 
-实施走[单 PR 自动交付](delivery-cli.md#单-pr-自动交付)，复核工单修订和实际建树基准，沿用路径政策、独立审查、CI、人工合并批准和批准后重测。候选变化必须重新核对。不得把调查批准当作改码授权，也不能用实施确认代替合并批准。
+实施请求携带 `requireReview: true`。宿主负责工单准入、独立审查、CI、人工合并批准和批准后复测。候选变化必须重新核对。回执的含义见下表。
 
 独立审查按开工时固定的范围和验收条件逐项核对。已编号的验收项须逐条回报。审查会话的提交偏离、工作树改动或回执缺项都会阻止直接发布。仅授权到 PR 时保留当前候选和 CI 证据，等待维护者核对实际 PR 与完整候选 SHA。
 
@@ -100,16 +100,16 @@ node bin/xieshu.mjs quality remediate dispatch --directory "$CENTER" --registry 
 ## 回读进度并验收
 
 ```sh
-node bin/xieshu.mjs quality remediate refresh --directory "$CENTER" --registry "$REGISTRY" --config "$CONFIG" --offline
+node "$HOST_ENTRY" remediate refresh --directory "$CENTER" --registry "$REGISTRY" --config "$CONFIG" --offline
 ```
 
 此操作从登记库重建本目录已收录项目的进度，不执行测试。带登记库的巡检也会刷新。公开进度只保留最近最多 200 个任务，合计不超过 512 KiB。任务回执不包含凭据、私有工作树、原始简报或会话正文。损坏时单独提示，按上面命令重建。报告中的任务数据没有授权效力。
 
-合入后，先按项目流程更新可信检出与清单，再用 `quality sync` 的 `collect` 或 `retest` 取得新主线报告。补登用例或接口时还需整文件证据。确认选中文件里的全部测试都可以在本机运行后，用下列命令采集并发布。包含已登记 L2 或 L3 用例的混合文件须先拆开。部分执行、跳过和旧格式回执不能证明整文件通过。
+合入后，先按项目流程更新可信检出与清单，再用 `quality-center sync` 的 `collect` 或 `retest` 取得新主线报告。补登用例或接口时还需整文件证据。确认选中文件里的全部测试都可以在本机运行后，用下列命令采集并发布。包含已登记 L2 或 L3 用例的混合文件须先拆开。部分执行、跳过和旧格式回执不能证明整文件通过。
 
 ```sh
-node bin/xieshu.mjs quality collect --round mainline --whole-files --root "$ROOT" --catalog "$CATALOG" --directory "$CENTER" --output "$REPORT"
-node bin/xieshu.mjs quality publish --directory "$CENTER" --report "$REPORT" --offline
+node bin/quality-center.mjs collect --round mainline --whole-files --root "$ROOT" --catalog "$CATALOG" --directory "$CENTER" --output "$REPORT"
+node bin/quality-center.mjs publish --catalog "$CATALOG" --directory "$CENTER" --report "$REPORT" --offline
 ```
 
 已向前推进的主线需要本机 Git 历史证明包含合入提交。历史不全时补齐可信检出后带 `--config` 刷新进度。程序不自行拉取仓库。

@@ -2,8 +2,8 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { checkout, trackedFiles } from './checkout.mjs';
-import { validateCatalog } from './catalog.mjs';
+import { checkout, trackedFiles } from '@quality-center/cli/checkout';
+import { validateCatalog } from '@quality-center/contract';
 import { packedCase, packedFile } from './tunnel-packed.mjs';
 import { registerOpcuaProtection } from './tunnel-protection.mjs';
 

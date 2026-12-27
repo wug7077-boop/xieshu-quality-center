@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { localSelectorFiles, templates } from '../client/governance.js';
+import { localSelectorFiles, schemaVersion, templates } from './browser.js';
 
 function check(condition, message) {
   if (!condition) throw new Error(message);
@@ -41,12 +41,16 @@ export function dependencyRecord({name, version, declared, source, kind, compone
   return {name, version, declared, source, kind, componentIds, ...(ecosystem ? {ecosystem} : {})};
 }
 
+export function dependencyKey(item) {
+  return JSON.stringify([item.ecosystem ?? 'npm', item.name, item.source, item.kind]);
+}
+
 export function dependencyList(rows, components) {
   check(Array.isArray(rows), 'Invalid dependencies');
   const keys = new Set();
   return rows.map(raw => {
     const item = dependencyRecord(raw, components);
-    const key = JSON.stringify([item.ecosystem ?? 'npm', item.name, item.source, item.kind]);
+    const key = dependencyKey(item);
     check(!keys.has(key), 'Duplicate dependency declaration: ' + item.name);
     keys.add(key);
     return item;
@@ -115,7 +119,16 @@ function extensions(catalog, components) {
           !shared.has(sharedKey), 'Invalid sharedKey: ' + id);
         shared.add(sharedKey);
       }
+      const fixtures = item.fixtureProviders;
+      if (fixtures !== undefined) {
+        check(providerId && Array.isArray(fixtures) && fixtures.length &&
+          list(fixtures.map(f => f?.file), relativeFile) &&
+          fixtures.every(({componentId,file,blob}) => componentId !== providerId &&
+            components.get(componentId)?.paths?.some(p => file === p || file.startsWith(p + '/')) &&
+            text(blob) && /^[a-f0-9]{40}$/.test(blob)), 'Invalid fixture provider: ' + id);
+      }
       return pick({id, title, providerId, version, external, sharedKey, paths,
+        fixtureProviders: fixtures?.map(({componentId,file,blob}) => ({componentId,file,blob})),
         consumers: consumers.map(({componentId, optional: flag, version}) => {
           check(optional(flag, v => typeof v === 'boolean') && optional(version, label), 'Invalid consumer: ' + id);
           return pick({componentId, optional:flag, version});
@@ -133,8 +146,8 @@ function extensions(catalog, components) {
   return result;
 }
 
-export function validateCatalog(catalog, {importOnly = false} = {}) {
-  check(catalog?.schemaVersion === 1, 'Unsupported catalog schemaVersion');
+export function validateCatalog(catalog, {importOnly = true} = {}) {
+  check(catalog?.schemaVersion === schemaVersion, 'Unsupported catalog schemaVersion');
   check(repositoryId(catalog.repository), 'Invalid repository');
   check(text(catalog.sourceSha) && /^[a-f0-9]{40}$/.test(catalog.sourceSha), 'Invalid sourceSha');
   const components = index(catalog.components, 'components');
@@ -165,17 +178,17 @@ export function validateCatalog(catalog, {importOnly = false} = {}) {
       ? /^L[0-3]$/.test(item.level) && relativeFile(item.file) && /\.[\w-]+$/.test(item.file)
       : ['L0', 'L1'].includes(item.level) && /^test\/(?:[\w-]+\/)*[\w.-]+\.test\.[cm]?js$/.test(item.file);
     check(selector && text(item.file) && text(item.level)
-      && text(item.name) && item.name !== item.file, 'Invalid Node selector: ' + item.id);
+      && text(item.name) && item.name !== item.file, 'Invalid case selector: ' + item.id);
     const key = JSON.stringify([item.file, item.name]);
-    check(!selectors.has(key), 'Duplicate Node selector: ' + item.id);
+    check(!selectors.has(key), 'Duplicate case selector: ' + item.id);
     selectors.add(key);
   }
   return {components, behaviors, cases, extensions: extensions(catalog, components)};
 }
 
-export function compareCatalogs(baseline, catalog) {
-  const before = validateCatalog(baseline);
-  const after = validateCatalog(catalog);
+export function compareCatalogs(baseline, catalog, options) {
+  const before = validateCatalog(baseline, options);
+  const after = validateCatalog(catalog, options);
   check(baseline.repository === catalog.repository, 'Repository mismatch');
   check(before.cases.size > 0, 'Empty baseline');
   const changes = [];

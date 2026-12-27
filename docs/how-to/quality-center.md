@@ -1,6 +1,6 @@
 # 用测试中心查看组件和依赖的影响范围
 
-本页说明如何导入项目测试记录、对比两次采集，并从共用依赖追到需要复测的组件和用例。测试中心是可选的本地只读工作台。它不会安装、更新或锁定依赖，也不会改写项目基线或触发合并。
+先按[快速使用](../../README.md#先导入一份报告)生成示例数据。独立运行时使用本机只读服务或单文件离线快照。名册、交付、审批和工单等扩展视图按[宿主接入](quality-host.md)提供的记录和链接显示。
 
 ## 核对项目是否持续接入
 
@@ -27,13 +27,13 @@
 - 核对过去的结论时选具体运行号和同仓较早对照。主线历史可以回看。切换类型或查看某次历史不会修改治理摘要和默认基准。
 - 看到缺证时先读原因。未核对或远端不可达时重新核对。分支改名、提交前移后要采集匹配版本。更新的采集与旧主线指针冲突时先刷新指针。若目录读取不完整，先检查被隔离的文件。无远端的本地示例只看开发或历史轮次。
 
-在协枢检出执行以下命令。`PROJECT` 是已授权的目标仓库检出，`CATALOG` 是该版本适用的清单，`RUN` 是忽略目录或仓库以外的新文件。只查远程版本时执行第一条即可。需要采集时，使用与该提交一致的干净检出，逐条执行并核对回执。
+在测试中心根目录执行以下命令。`PROJECT` 是已授权的目标仓库检出，`CATALOG` 是该版本适用的清单，`RUN` 是忽略目录或仓库以外的新文件。只查远程版本时执行第一条即可。需要采集时，使用与该提交一致的干净检出，逐条执行并核对回执。
 
 ```sh
-node bin/xieshu.mjs quality mainline --root "$PROJECT" --offline
-node bin/xieshu.mjs quality collect --root "$PROJECT" --catalog "$CATALOG" --round mainline --output "$RUN"
-node bin/xieshu.mjs quality publish --report "$RUN"
-node bin/xieshu.mjs quality mainline --root "$PROJECT" --offline
+node bin/quality-center.mjs mainline --root "$PROJECT" --offline
+node bin/quality-center.mjs collect --root "$PROJECT" --catalog "$CATALOG" --round mainline --output "$RUN"
+node bin/quality-center.mjs publish --catalog "$CATALOG" --report "$RUN"
+node bin/quality-center.mjs mainline --root "$PROJECT" --offline
 ```
 
 采集退出 1 时检查失败与巡检发现，保留有效的失败报告。退出 2 时先处理输入或执行错误。最后一次核对能发现采集后发生的主线移动。`--offline` 额外生成离线页，主线核对命令仍需联网。使用自定义快照目录时给核对、主线采集、发布、总览传相同的 `--directory`。点击「刷新记录」只重读本机目录，浏览器不会轮询远端。详见[轮次接入规则](quality-onboarding.md#轮次接入规则)。
@@ -65,11 +65,11 @@ node bin/xieshu.mjs quality mainline --root "$PROJECT" --offline
 | 依赖 | 展开「数据源服务」查看接口 `tunnelDataSources`、提供方和消费方，点击接口反查复测范围。`webServer` 是宿主提供的另一项服务 |
 | 测试用例 | 先看业务场景，再点用例查看该轮提交、测试源码和结果。核验后的隧道检出有七个场景和五条去重用例。旧样例中接口兼容性和依赖缺失仍标为「待映射」 |
 
-功能树只列所选功能的场景。组件树按组件汇集各功能，还可以查看专业属性、上游使用方及历史。依赖树按生态和名称反查消费项目，选择其他项目时切到其相应轮次。在协枢项目中，选择已采集 Orca CLI 帮助的轮次，可沿「任务对话 → 唤醒网关 → 依赖 → Orca CLI → orca terminal show」查看接口观测。缺少观测时，已登记的接口直接列在「依赖」下。搜索只裁剪导航，节点统计保留完整范围。同一条用例在同仓多个节点下展示时按稳定 ID 去重。
+功能树只列所选功能的场景。组件树按组件汇集各功能，还可以查看专业属性、上游使用方及历史。依赖树按生态和名称反查消费项目，选择其他项目时切到其相应轮次。缺少接口观测时，已登记的接口直接列在「依赖」下。搜索只裁剪导航，节点统计保留完整范围。同一条用例在同仓多个节点下展示时按稳定 ID 去重。
 
-历史快照只显示当轮已登记的资料，缺少新场景时请核对项目和查看轮次。工作台只读取当前检出对应的报告目录，其他工作树的采集结果需要单独导入。
+历史快照只显示当轮已登记的资料。工作台只读取启动时指定的报告目录，要跨项目比较时，把各项目报告导入同一目录。
 
-「本项目建议复测」和 `quality impact` 共用计算逻辑。按两版目录、Git 源码、依赖记录、接口变化和执行异常定位组件，再沿两版使用关系追踪上层功能和用例。首次采集无对照，缺失映射或未观测的接口需要核对。建议不会运行测试，页面中的通过数来自所选轮次。原有视图和深链接继续可用。[设计说明](../explanation/design/quality-center.md)解释三套规范之间的关系。
+「本项目建议复测」和 `quality-center impact` 共用计算逻辑。按两版目录、Git 源码、依赖记录、接口变化和执行异常定位组件，再沿两版使用关系追踪上层功能和用例。首次采集无对照，缺失映射或未观测的接口需要核对。建议不会运行测试，页面中的通过数来自所选轮次。原有视图和深链接继续可用。[设计说明](../explanation/design/quality-center.md)解释三套规范之间的关系。
 
 ## 如何核对一个具体变化
 
@@ -95,98 +95,55 @@ node bin/xieshu.mjs quality mainline --root "$PROJECT" --offline
 | 这次登记的用例增减代表什么 | 在「版本变化」选择对照和当前轮次，分别看新增、删除、迁移和修改。相同 ID 仅改路径或标题算迁移。首次采集不计算增长 |
 | 为什么用例全通过仍有风险 | 在「基线试验」展开每组故障注入的原始依据。这些试验有独立的基准和候选，与页面顶部所选项目的普通测试轮次分开 |
 
-**组件是承担职责的单元，依赖是使用关系。** 例如协枢的唤醒网关使用 Orca 的终端查询能力。可以从网关查看它使用的命令，也可以从 Orca 反查多个使用方。一个组件可以有多个依赖，一个依赖也可以被多个项目共用。
+**组件承担职责，依赖描述使用关系。** 例如温度检测模块调用报文解析器，既可从告警用例向下查看解析器，也可从解析器向上追踪所有需要复测的消费方。
 
 ## 生成并查看本地快照
 
-使用 Node.js 24.9 或更高的 24.x 版本，在协枢工作树安装依赖。当前安装的命令行工具无法观测时，可以省略接口采集和导入时的 `--interfaces`。
+新建目录或沿用现有报告目录。下例导入单独的试验报告，不访问项目检出。重复导入相同内容只保留一份。同仓同运行号发生内容冲突时保留原件。
 
 ```sh
-npm ci --ignore-scripts
-out=.xieshu/reports/engineering-quality
-mkdir -p "$out"
-node scripts/xieshu-quality/xieshu-sample.mjs > "$out/catalog.json"
-run=$(mktemp -d)
-host="$out/host-$(basename "$run")"
-node scripts/xieshu-quality/observe-workbenches.mjs --catalog "$out/catalog.json" --directory "$host"
-node bin/xieshu.mjs quality collect --catalog "$out/catalog.json" \
-  --observations "$host/observations.json" --output "$run/report.json"
-node scripts/xieshu-quality/observe-interfaces.mjs > "$out/interfaces.json"
-node scripts/quality/center.mjs --report "$run/report.json" --interfaces "$out/interfaces.json" --offline
+CENTER=$(mktemp -d)
+sample=packages/quality-contract/examples
+node bin/quality-center.mjs publish --catalog "$sample/catalog.json" --report "$sample/project-report.json" --directory "$CENTER" --offline
+node bin/quality-center.mjs overview --directory "$CENTER" --kind all
 ```
-
-- [装配观测](../../scripts/xieshu-quality/observe-workbenches.mjs)需要协枢的干净检出和按该提交生成的清单。逐一按 13 份配置在临时 Cordis 宿主装入本仓插件，核对 35 个组合成员的页面或服务后释放宿主。旧治理地址的 308 跳转与新治理台账分开核对。证据保存在对应目录的 `evidence.json`。页面标记「本机临时装配」。这仅证明临时环境中的装配结果，不能外推到生产 DSH。只需用例采集时可省略此步骤和 `--observations` 参数。
-- [扩展示例](../../scripts/xieshu-quality/xieshu-sample.mjs)是协枢随源码管理的日常质量清单生成入口，按当前检出生成可执行范围。旧版独立基准固定 15 条，业务基线另行维护。退役测试仍在原基线中保留，核对当轮缺口时应逐项检查。另有接入、巡检、矩阵、接口验证和 CI 等专项用例。扩大日常目录不会自动修改独立保护基线。清单扩大表示**新增登记**，其中有些用例早已存在。采集时间、源码提交和用例身份分别保存。
-- [本地采集器](quality-pilot.md)执行所选测试，限可信检出。返回 1 时先看是否有有效报告，例如工作树有改动或存在未映射行为时仍可导入。接口脚本仅查询版本和六条命令的帮助，若返回 1 且有有效 JSON，仍可导入以显示采集失败。
-- [导入工具](../../scripts/quality/center.mjs)把去除无关字段的记录写入 `$out/center/`。同一仓库、同一运行号再次导入相同内容不会重复计数，内容冲突拒绝覆盖。要观测下一轮，重新执行采集与导入。不要用新接口观测覆盖已有运行。
-- `--root` 指向**报告所属仓库**的检出根目录。工具核对 Git 远端标识和完整提交，在本地读取对应 Git 对象。省略时只导入报告自带的信息。若要隔离试验数据，可用 `--directory` 指定另外的快照目录并离线浏览。工作台默认目录不随此选项改变。
-
 ### 离线页面
 
-打开 `.xieshu/reports/engineering-quality/center/index.html`。这是带数据的单文件快照，离线查看不需要 DSH。新增记录后运行 `node scripts/quality/center.mjs --offline` 重新生成。源码链接按检出提交指向 GitHub，本地未推送的提交需要在本机按文件路径查看。
+打开 `$CENTER/index.html`，选择「全部轮次」。执行 `node bin/quality-center.mjs publish --directory "$CENTER" --offline` 可更新单文件快照。浏览器本地读取所有数据。查看外部源码链接时需要自行确认仓库与提交可访问。
 
 ### 只读工作台
 
-[工作台指南](workbenches.md)说明宿主版本。用下列任一命令独立启动或与已有页面组合。默认 profile 不加载测试中心。
-
-```sh
-npm run workbench -- --profile quality --port 4329
-npm run workbench -- --profile repo-governance --quality --port 4329
-npm run workbench -- --profile observe --quality --port 4329
-```
-
-访问 <http://127.0.0.1:4329/xieshu/quality/>，导入后点击「刷新记录」。切换项目会重置不适用的条件。轮次、筛选、视图和所选用例可从地址片段恢复。链接中的仓库或运行号失效时页面提示重新选择。移除 `--quality` 或停用独立 profile 即可撤回页面，快照仍在。
-
+执行 `node bin/quality-center.mjs serve --directory "$CENTER"`，打开命令输出的本机地址，选择「全部轮次」。可指定 `--port 4329` 使用固定端口。导入新记录后点击「刷新记录」，无须重启服务。需要与其他页面组合时参阅[挂载说明](quality-host.md)。
 ### 两个中心互查
 
-组合启动后，在[治理中心](workbenches.md#多仓治理中心)按仓库查采集状态。受管仓中未核对远端、缺主线同提交回执、缺业务基线和读取不完整分开提示。缺证时只能跳到对应项目查看原因。仅出现在报告中的项目单列，不加入接管健康统计。打开单仓可核对质量轮次、提交和业务摘要，再进入测试中心查看相同轮次。反向点「查看治理要求」进入该仓自动化测试类别，单条规则的适用性仍需单独核实。本地样例、离线页面或对方未装配时不生成该入口。
+宿主可通过 `/quality/api/projects` 读取项目概览，并通过 `links.governance` 为工作台提供治理入口。治理页由宿主实现。未核对远端、缺少主线同提交回执、缺少业务基线和读取不完整分别处理。没有宿主链接或查看离线页时，使用本地证据直接核对。
 
-已发布[规则与工单关联](quality-onboarding.md#发布治理规则与工单关联)后，先在治理页核对提交和策略修订。匹配时从具体规则查看关联的业务要求，点开用例，再从用例返回该条规则。规则缺失、模板或提交已变化时只保留能核实的项目入口。单纯的同名文件或同一仓库不能证明某个用例保护某项要求。
+发布[规则与工单关联](quality-onboarding.md#发布治理规则与工单关联)后，按提交和策略修订查看业务要求和实际用例。遇到版本或规则变化，重新核对原件。同名文件或同一仓库不能证明某个用例保护某项要求。
 
 按同一工单分别查看等价复核、治理豁免及整改复测。即使豁免已批准，测试仍可能失败。需要判定是否同一次交付时，到「PR 验证」展开轮次信息，核对报告摘要和 CI 尝试。[如何持续同步与核对原件](quality-onboarding.md#多项目持续核对)。
 
 ### 如何保留原评估
 
-在保存了原始报告和对应基线的中心，导入当次未筛选的 `quality business --output FILE` 结果。首次发布会核对查询时生成的两份原件摘要。没有摘要的旧查询须重新评估，不能补作历史凭据。对照轮次也要保留。查询可由项目负责人在原运行时保存，也可以导入之前独立保存的查询原件。
+在保存了原始报告和对应基线的中心，导入当次未筛选的 `quality-center business --output FILE` 结果。首次发布会核对查询时生成的两份原件摘要。没有摘要的旧查询须重新评估，不能补作历史凭据。对照轮次也要保留。查询可由项目负责人在原运行时保存，也可以导入之前独立保存的查询原件。
 
 ```sh
-node bin/xieshu.mjs quality publish --assessment "$ASSESSMENT" --offline
+node bin/quality-center.mjs publish --assessment "$ASSESSMENT" --offline
 ```
 
 在「业务保护」切到对应轮次，对照「留存评估」与当前基线重评。例如原基线只要求三项功能的部分用例，按新基线增加了原来没有的要求，同一轮次的关键功能通过数可能从 3/3 变成 1/3。核对新增要求和具体缺口后再判断是否发生退化。导入工具核实两轮快照、版本、摘要及重算统计，不能证明查询的生成时间或签发身份。未留存时无法还原当时结论。归档时把评估、原始轮次、对照和业务基线一起保留。
 
 ## 增加另一个项目
 
-核对接口、装配和整改时优先运行[双项目验证](quality-onboarding.md#双项目验证)。回看早期试点时按[隧道项目采集说明](quality-pilot.md)在独立检出完成 `npm run build` 并取得 `tunnel.json`，然后执行下列命令。项目原有测试与构建仍由项目自己维护。
-
-```sh
-node scripts/quality/center.mjs --report "$out/tunnel.json" --root "$HOME/dsh-tunnel-view" --offline
-```
-
-在「依赖影响」核对 `@deepseek-ai/cordis`。以本次试点的锁文件为例，协枢是 4.1.0，隧道是 4.0.5。先看 peer 声明、开发时锁定版本和消费组件，版本不同并不能证明冲突。当前项目使用所选轮次，其他仓库按同一分类取一轮，默认仅取已核对的主线回执，项目数按仓库去重。
-
+参考[双项目验证](quality-onboarding.md#双项目验证)，对每个项目的原始清单和报告执行一次 `publish`。总览按仓库和当前筛选的轮次显示，组件与功能只在各自项目内解析。显式声明的同一 `sharedKey` 才用于跨项目接口汇总。
 - 项目报告支持自定义组件属性和依赖生态。Python 的简单声明不代表安装版本，缺少声明时单列待复核。详见[协议与适配边界](quality-onboarding.md)。
-- [npm 依赖采集](../../scripts/quality/dependencies.mjs)读取根包、npm workspace 和无 workspace 时独立的 `packages/*`，区分依赖种类、版本范围、锁定版本及声明路径。只列直接外部声明。无法解析的非版本来源不展示地址。锁定版和当前机器实际安装版可能不同。
-- [组件接口观测](../../scripts/xieshu-quality/observe-interfaces.mjs)以 Orca CLI 为首个适配器。版本、帮助摘要、参数变化、必要选项缺失、采集失败与未观测分开显示。帮助可读不能证明实际调用兼容。观测时间独立于测试时间，不能从当前环境反推历史环境。
-- 协枢按报告提交加载[架构模型](../explanation/design/architecture-model.json)，比较两版源码锚点的 Git blob。只给有证据的关系挂接组件。上游边和组件关联用例用于安排复测。共享路径、声明或连接线不能证明某条测试覆盖了具体调用。
-
+- [npm 依赖采集](../../packages/quality-cli/dependencies.mjs)读取根包、工作区或独立包的声明和锁定版本。使用方关联来自项目清单的 `dependencies[].componentIds`。
+- 接口观测来自 `collect --interfaces FILE` 或外部报告。组件源码边界与内部关系由清单的 `paths`、`dependsOn` 和对应 Git 对象确定。
 ## 独立基线试验
 
-「基线试验」先列当前仓库、当前完整提交的独立核对，下面才是固定场景的故障注入。按[复核指南](quality-review.md)用独立工具生成完整文件回执，执行 `node bin/xieshu.mjs quality publish --shadow "$SHADOW_REPORT" --offline`。切换版本后，其他 SHA 的核对结果不会借给当前提交。独立运行的五组用例、受监测文件和建议复测项与日常登记数量分开，关联用例按钮打开所选项目轮次的已有证据。
-
-
-按[旁路对照说明](quality-baseline.md)准备本地固定提交。运行下列命令会在临时克隆中植入故障并执行测试，保留本地摘要。测试中心只读入摘要，试验不是正式 CI 回执。
-
-```sh
-node scripts/quality/baseline-experiment.mjs
-node scripts/quality/center.mjs --experiment "$out/baseline/summary.json" --offline
-```
-
-同一报告可重复导入。新一组试验按不同摘要归档。默认试验保留原四例。使用 [15 例扩展试验](quality-baseline.md)核对五组 ID、补做分片故障对照和逐例复测建议。放宽断言和合法改名均须复核，文件摘要不能证明语义等价。
-
+[独立基线核对](quality-baseline.md)固定仓库和候选提交。用 `node bin/quality-center.mjs publish --shadow "$SHADOW_REPORT" --directory "$CENTER" --offline` 导入回执。切换提交后不复用其他版本的结论。专项验证结果见[断言和响应检查](quality-review.md)。
 ## 数据边界与排错
 
-- 导入格式见[字段校验](../../packages/quality-center/src/records.mjs)和[测试样例](../../test/quality-center.test.mjs)。旧版 Node 诊断使用 `mode: local-diagnostic`。通用采集与项目导入使用 `schemaVersion: 1` 及 `mode: project-report`。同一份清单可以登记 L0 至 L3 的用例，通用本地采集只执行 L0 和 L1，[协枢自身采集](quality-sync.md#协枢自身采集)另有固定专项，另含 L2 隔离实包和 L3 专项。页面不运行项目提供的命令，也不为缺失事件补写通过。
+- 导入格式见[测试契约](../../packages/quality-contract/README.md)。中心只读取指定目录的普通文件，问题文件单列，无法读取时先核对权限与格式。单份普通报告上限为 1 MiB。
 - 按稳定 ID 去重。一个用例可关联多个行为或组件，不能直接把矩阵各行相加。跳过、待办、执行不完整、失败、歧义和未取证分别标识。当前展示登记样本，不能据此计算全仓覆盖率。
 - 缺目录视为空。单份损坏、无效路径、重复运行或符号链接会提示隔离。目录只接受普通 JSON 文件，最多 200 份，单份最多 1 MiB，按文件名顺序读取的总预算为 16 MiB。超限时先把旧轮次归档到另一个目录，再单独生成离线页面。读取目录失败时工作台显示读取失败。
 - 快照仅限本机可信使用，离线文件中包含项目名称、用例路径与依赖信息。生成前复核输入，不把凭据、真实用户数据或未经脱敏的测试正文写入字段。

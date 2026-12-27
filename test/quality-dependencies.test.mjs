@@ -27,7 +27,7 @@ function checkout(t, repository) {
 }
 
 test('dependency projection uses the pinned declarations, workspace boundaries and nearest npm lock entries', t => {
-  const repo = 'wug7077-boop/xieshu-v2';
+  const repo = 'example/monorepo';
   const {root, write, commit} = checkout(t, repo);
   write('package.json', {name: 'root', workspaces: ['packages/*', '!packages/scratch', 'src/domain'],
     dependencies: {shared: '^1.0.0', local: 'workspace:*', custom: 'git+https://private/path'},
@@ -53,7 +53,7 @@ test('dependency projection uses the pinned declarations, workspace boundaries a
   assert.deepEqual(rows.filter(row => row.name === 'shared').map(row => row.version), ['1.2.0', '2.0.1']);
   assert.deepEqual(rows.find(row => row.name === '@deepseek-ai/cordis'), {
     name: '@deepseek-ai/cordis', version: '4.1.0', declared: '^4.1.0', kind: 'peerDependencies',
-    source: 'packages/tool/package.json', componentIds: ['ui4328'],
+    source: 'packages/tool/package.json', componentIds: [],
   });
   assert.equal(rows.find(row => row.name === 'addon').version, null);
   assert.equal(rows.find(row => row.name === 'custom').declared, null);
@@ -64,7 +64,7 @@ test('dependency projection uses the pinned declarations, workspace boundaries a
 });
 
 test('standalone package locks stay separate, missing locks do not imply an installed version', t => {
-  const repo = 'wug7077-boop/dsh-tunnel-view';
+  const repo = 'example/renderer';
   const {root, write, commit} = checkout(t, repo);
   const pkg = {devDependencies: {'@deepseek-ai/cordis': '4.0.5'}, peerDependencies: {'@deepseek-ai/cordis': '^4.0.5'}};
   write('package.json', pkg);
@@ -75,5 +75,28 @@ test('standalone package locks stay separate, missing locks do not imply an inst
   const rows = readDependencies(root, repo, commit());
   assert.deepEqual(rows.map(row => row.version), [null, null, '4.0.5', '4.0.5']);
   assert.deepEqual(rows.map(row => row.declared), ['4.0.5', '^4.0.5', '4.0.5', '^4.0.5']);
-  assert.deepEqual(rows.map(row => row.componentIds), [['environment'], ['environment'], [], []]);
+  assert.deepEqual(rows.map(row => row.componentIds), [[], [], [], []]);
+});
+
+test('任意 Node 仓按项目清单声明还原组件依赖和源码，命名及插件配置不能替代映射', t => {
+  const repo = 'example/tools';
+  const {root,write,commit} = checkout(t,repo);
+  write('package.json',{name:'app', dsh:{bundle:{patch:'cordis.yml'}}, dependencies:{other:'1.0.1', chart:'1.2.3'}});
+  write('src/main.js','export const value = 1;');
+  write('test/main.test.js',"require('node:test')('smoke',()=>{});");
+  write('quality.json',{
+    schemaVersion:1, repository:repo, sourceSha:'a'.repeat(40), adapter:'node',
+    components:[{id:'ui',title:'展示',paths:['src'],dependsOn:['storage']},{id:'storage',title:'存储'}],
+    behaviors:[{id:'display',feature:'数据展示',version:1,expect:'完成渲染',variant:'normal',componentIds:['ui','storage'],interfaces:[]}],
+    cases:[{id:'smoke',file:'test/main.test.js',level:'L0',name:'smoke',behaviorIds:['display']}],
+    dependencies:[{source:'package.json',kind:'dependencies',name:'chart',declared:'1.0.0',version:null,componentIds:['ui']}],
+  });
+  commit();
+  const result=JSON.parse(execFileSync(process.execPath, [path.resolve('bin/quality-center.mjs'),'collect','--catalog','quality.json'],{cwd:root,encoding:'utf8',env:{PATH:process.env.PATH}}));
+  assert.equal(result.summary.passed,1);
+  assert.deepEqual(result.architecture.edges,[{from:'ui',to:'storage'}]);
+  assert.deepEqual(result.architecture.nodes[0].paths.map(p=>p.path),['src/main.js']);
+  assert.deepEqual(result.dependencies.map(row=>[row.name,row.declared,row.componentIds]),[
+    ['other','1.0.1',[]],['chart','1.2.3',['ui']],
+  ]);
 });

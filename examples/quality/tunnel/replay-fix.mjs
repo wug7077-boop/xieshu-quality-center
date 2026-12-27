@@ -5,48 +5,13 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'n
 import { devNull, tmpdir } from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
-import { archiveModules, linkArchiveModules } from './archive-dependencies.mjs';
-import { checkout } from './checkout.mjs';
+import { checkout } from '@quality-center/cli/checkout';
 
-const root = process.cwd();
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const unavailable = new Set(['environment-error', 'unobserved', 'ambiguous', 'incomplete', 'source-unavailable']);
 const absent = {type: 'undefined'};
-const ready = {state: 'ready', checkedAt: '2026-12-06T00:00:00.000Z', coordinatorHandle: 'term_original'};
 const assertion = (line, actual, expected, operator = 'deepStrictEqual') =>
   ({code: 'ERR_ASSERTION', line, operator, actual, expected});
-
-export const comparisons = [
-  {
-    testDigest: '00b0a1fb3a5df1e9786025fcb349611cd263de1e84361782cef108340fe58123',
-    id: 'wake-325-337', defect:'#329', file: 'test/communication-message-wake.test.mjs',
-    base: 'fcab4b395355b7363bda8184dfe2e698ad6d8e90', fix: 'ee2560cf815ee1b64c4ebd03e61d508a7f71293d',
-    cases: [
-      {id: 'wake.brief', name: 'sender health stays ready while report collection and sender verification are briefly pending',
-        failure: assertion(147, {state: 'sender-unavailable'}, ready)},
-      {id: 'wake.progress', name: 'sender health stays ready across twelve progressing inbox reads',
-        failure: assertion(639, Array(12).fill(absent), Array(12).fill('term_original'))},
-      {id: 'wake.overdue', name: 'an overdue report lookup withdraws sender health until a fresh probe succeeds',
-        failure: assertion(200, absent, 'term_original', 'strictEqual')},
-      {id: 'wake.disconnect', name: '#309 a mid-cycle terminal loss clears health and defers delivery until recovery'},
-    ],
-  },
-  {
-    testDigest: 'a717026cf03ea3b7d0aa0859efac6919993e91f5dacd01f93e3d5733dddf1389',
-    id: 'drain-305-307', defect:'#306', file: 'test/lifecycle-drain.test.mjs',
-    base: '7e292193668668427bee4c9fa09e001f9973827d', fix: '3d37cace0c575ae8be84ef552b2973b8a8eda9e3',
-    cases: [
-      ...['container', 'instance'].map(scope => ({
-        id: 'drain.recover.' + scope + '.contract',
-        name: 'draining ' + scope + ' recovers the original intake reservation and rejects a new operation key',
-        failure: {status: 409, message: (scope === 'container' ? '容器 single-pr-default' : '实例 release') + ' 已进入 draining',
-          duringReservation: true},
-      })),
-      {id: 'drain.fresh.contract',
-        name: 'draining container rejects fresh and late reservations and scoped writes while another connection can write'},
-    ],
-  },
-];
 
 // The original regression was later split into device-runtime-opcua-control.
 // Replay the historical test, never a current selector against old sources.
@@ -67,12 +32,10 @@ function reason(error) {
       return {...assertion(Number(device[1]),boolean(cause.actual),boolean(cause.expected),cause.operator),
         command:cause.message?.split(/\r?\n/,1)[0] === 'F / stop' ? 'F / stop' : 'other'};
     }
-    const line = cause.stack?.match(/\/test\/communication-message-wake\.test\.mjs:(\d+):/);
+    const line = cause.stack?.match(/\/test\/[\w.-]+:(\d+):/);
     const preserve = value => value === undefined ? absent : Array.isArray(value) ? value.map(preserve) : value;
     return assertion(Number(line?.[1]), preserve(cause.actual), preserve(cause.expected), cause.operator ?? null);
   }
-  if (cause?.status === 409) return {status: cause.status, message: cause.message,
-    duringReservation: cause.stack?.includes('at reserveIssueIntake (') === true};
   return {code: cause?.code ?? error?.failureType ?? 'unknown'};
 }
 
@@ -133,10 +96,8 @@ function replay(group, revision, testBytes, temp, env, git, modules) {
   const tar = dir + '.tar';
   git('archive', '--format=tar', '--output=' + tar, revision);
   execFileSync('tar', ['-xf', tar, '-C', dir], {env, stdio: 'pipe'});
-  if (group === tunnelComparison) {
-    symlinkSync(modules,path.join(dir,'node_modules'),'dir');
-    execFileSync('npm',['run','build','--ignore-scripts'],{cwd:dir,env,stdio:'pipe',timeout:180_000});
-  } else linkArchiveModules(dir,modules);
+  symlinkSync(modules,path.join(dir,'node_modules'),'dir');
+  execFileSync('npm',['run','build','--ignore-scripts'],{cwd:dir,env,stdio:'pipe',timeout:180_000});
   const test = path.join(dir, group.file);
   const originalDigest = sha256(readFileSync(test));
   if (revision === group.base) writeFileSync(test, testBytes);
@@ -166,27 +127,23 @@ function replay(group, revision, testBytes, temp, env, git, modules) {
 }
 
 function main() {
-  const {values} = parseArgs({options:{'tunnel-root':{type:'string'},'archive-deps-root':{type:'string'}}});
-  const tunnel = values['tunnel-root'] !== undefined;
-  const dependencyRoot = values['archive-deps-root'];
-  if (tunnel && dependencyRoot !== undefined) throw new Error('隧道回放不使用协枢归档依赖');
-  const source = tunnel ? path.resolve(values['tunnel-root']) : root;
-  const repository = tunnel ? 'wug7077-boop/dsh-tunnel-view' : 'wug7077-boop/xieshu-v2';
-  if (tunnel && checkout(source).repository !== repository) throw new Error('历史回放与目标仓库不符');
-  const modules = tunnel ? path.join(source,'node_modules') : archiveModules(source,dependencyRoot);
+  const {values} = parseArgs({options:{'tunnel-root':{type:'string'}}});
+  if (!values['tunnel-root']) throw new Error('请指定可信的隧道仓库 --tunnel-root DIR');
+  const source = path.resolve(values['tunnel-root']);
+  const repository = 'wug7077-boop/dsh-tunnel-view';
+  if (checkout(source).repository !== repository) throw new Error('历史回放与目标仓库不符');
+  const modules = path.join(source,'node_modules');
   const report = {schemaVersion: 1, mode: 'historical-fix-replay', repository,
     runId: randomUUID(), startedAt: new Date().toISOString(),
     environment: {node: process.version, platform: process.platform, arch: process.arch, sqlite: process.versions.sqlite,
-      timezone: 'UTC', dependencies: tunnel ? 'local-node-modules'
-        : dependencyRoot === undefined ? 'local-node-modules-with-archived-workspaces' : 'archive-node-modules-with-archived-workspaces',
-      externalServices: tunnel ? 'local-opcua-simulation' : 'simulated'},
+      timezone: 'UTC', dependencies: 'local-node-modules', externalServices: 'local-opcua-simulation'},
     groups: []};
   const temp = mkdtempSync(path.join(tmpdir(), 'quality-fix-replay-'));
   try {
     const env = {PATH: process.env.PATH, HOME: temp, TMPDIR: temp, TZ: 'UTC',
       GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull, GIT_NO_LAZY_FETCH: '1', GIT_NO_REPLACE_OBJECTS: '1'};
     const git = (...args) => execFileSync('git', args, {cwd: source, env, stdio: 'pipe'});
-    for (const group of tunnel ? [tunnelComparison] : comparisons) {
+    for (const group of [tunnelComparison]) {
       const {id, defect, file, base, fix, testDigest} = group;
       const trial = {id, defect, file, base, fix, testDigest};
       report.groups.push(trial);

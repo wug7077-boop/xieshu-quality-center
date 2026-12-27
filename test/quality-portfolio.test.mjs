@@ -126,7 +126,7 @@ test('持续巡检关联所选对照、选择器等量替换、登记缺口及�
   assert.match(html,/已移除登记.*retired.*inventory\.&lt;test&gt;/s);
   assert.match(html,/tests\/&lt;x&gt;\.py.*同数变化.*3 → 3.*0 → 1/s);
   assert.match(html,/tests\/old\.py.*移除.*2 → —.*tests\/new\.py.*新增.*— → 1/s);
-  assert.match(html,/本地.*xieshu quality enroll --output.*待评审草案.*请勿上传/s);
+  assert.match(html,/本地.*quality-center enroll --output.*待评审草案.*请勿上传/s);
   assert.doesNotMatch(html,/<old>|<x>|<test>|data-action="case" data-value="retired"|data-action="enroll"/);
 });
 

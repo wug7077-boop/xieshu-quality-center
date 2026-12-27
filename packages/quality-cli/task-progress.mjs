@@ -1,11 +1,11 @@
 import {execFileSync} from 'node:child_process';
 import {realpath} from 'node:fs/promises';
 import {join} from 'node:path';
-import {getQualityHost,requireQualityHost} from '@xieshu-v2/quality-runtime/host';
-import {taskLimit,writeTasks} from '@xieshu-v2/quality-runtime/tasks';
-import {readCheckouts,workLimit,writeCheckouts,writeWork} from '@xieshu-v2/quality-runtime/work';
-import {withLease} from '@xieshu-v2/quality-runtime/files';
-import {readQualityRecords} from '@xieshu-v2/quality-center/records';
+import {getQualityHost,requireQualityHost} from '@quality-center/runtime/host';
+import {taskLimit,writeTasks} from '@quality-center/runtime/tasks';
+import {readCheckouts,workLimit,writeCheckouts,writeWork} from '@quality-center/runtime/work';
+import {withLease} from '@quality-center/runtime/files';
+import {readQualityRecords} from '@quality-center/workbench/records';
 import {checkoutRepository,inspectLocalMainline} from './checkout.mjs';
 
 // Never infer inclusion from time, PR number, or branch name. No fetch or checkout.

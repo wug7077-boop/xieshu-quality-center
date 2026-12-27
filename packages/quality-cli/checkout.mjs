@@ -103,19 +103,14 @@ export function inspectLocalMainline(root, {repository, defaultBranch = null, re
 }
 
 export function architecture(root, repository, headSha, components = []) {
-  const model = repository === 'wug7077-boop/xieshu-v2'
-    ? JSON.parse(git(root, 'show', headSha + ':docs/explanation/design/architecture-model.json'))
-    : {nodes: [], edges: []};
-  const nodes = new Map(model.nodes.map(row => [row.id, row]));
-  for (const {id, title, paths = []} of components) {
-    const current = nodes.get(id);
-    nodes.set(id, {id, title, codePaths: [...new Set([...(current?.codePaths ?? []), ...paths])]});
-  }
-  const paths = new Set([...nodes.values()].flatMap(node => node.codePaths));
+  // Source ownership and edges come only from the versioned project catalog.
+  const paths = new Set(components.flatMap(item => item.paths ?? []));
   const blobs = trackedFiles(root, headSha, paths);
-  return {repository, headSha, edges: model.edges.map(({from, to}) => ({from, to})),
-    nodes: [...nodes.values()].map(({id, title, codePaths}) => ({id, title,
-      paths: blobs.filter(({path:file}) => codePaths.some(p => file === p || file.startsWith(p + '/')))}))};
+  const nodes = components.map(({id, title, paths = []}) => ({
+    id, title, paths: blobs.filter(({path:file}) => paths.some(p => file === p || file.startsWith(p + '/'))),
+  }));
+  const edges = components.flatMap(({id, dependsOn = []}) => dependsOn.map(to => ({from:id, to})));
+  return {repository, headSha, nodes, edges};
 }
 
 export function trackedFiles(root, headSha, paths) {

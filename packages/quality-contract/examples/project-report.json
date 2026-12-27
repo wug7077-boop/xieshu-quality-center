@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "mode": "project-report",
+  "catalog": {
+    "schemaVersion": 1,
+    "repository": "demo/temperature",
+    "sourceSha": "1111111111111111111111111111111111111111",
+    "components": [
+      {
+        "id": "alarm",
+        "title": "温度告警",
+        "paths": [
+          "alarm.go"
+        ]
+      }
+    ],
+    "behaviors": [
+      {
+        "id": "alarm.threshold",
+        "feature": "超温检测",
+        "version": 1,
+        "variant": "boundary",
+        "expect": "29 度不告警，30 度告警。",
+        "componentIds": [
+          "alarm"
+        ],
+        "interfaces": [
+          "ShouldAlarm"
+        ]
+      }
+    ],
+    "cases": [
+      {
+        "id": "threshold",
+        "level": "L1",
+        "file": "alarm_test.go",
+        "name": "TestThreshold",
+        "behaviorIds": [
+          "alarm.threshold"
+        ]
+      }
+    ]
+  },
+  "catalogDigest": "a3d38394800d63df13064e1db342a0325ec8b53ec17c2ee567fade58c06a7163",
+  "headSha": "1111111111111111111111111111111111111111",
+  "runId": "sample-1",
+  "startedAt": "2026-10-01T12:00:00.000Z",
+  "runtime": "Go (example)",
+  "round": {
+    "kind": "experiment"
+  },
+  "dirty": false,
+  "checkoutChanged": false,
+  "files": [
+    {
+      "file": "alarm_test.go",
+      "success": true,
+      "results": [
+        {
+          "id": "threshold",
+          "status": "pass",
+          "durationMs": 2
+        }
+      ]
+    }
+  ]
+}

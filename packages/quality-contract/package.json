@@ -1,0 +1,27 @@
+{
+  "name": "@quality-center/contract",
+  "version": "1.1.0",
+  "description": "Versioned quality catalogs and test reports for independent runners",
+  "type": "module",
+  "exports": {
+    ".": "./index.mjs",
+    "./catalog": "./catalog.mjs",
+    "./browser": "./browser.js",
+    "./package.json": "./package.json",
+    "./schemas/v1/catalog.json": "./schemas/v1/catalog.json",
+    "./schemas/v1/project-report.json": "./schemas/v1/project-report.json",
+    "./cli": "./cli.mjs"
+  },
+  "files": [
+    "*.js",
+    "*.mjs",
+    "schemas",
+    "examples"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "quality-contract": "./cli.mjs"
+  }
+}

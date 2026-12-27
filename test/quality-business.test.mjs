@@ -5,8 +5,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {businessProtection} from '@xieshu-v2/quality-center/impact';
-import {normalizeBusinessBaseline} from '@xieshu-v2/quality-center/records';
+import {businessProtection} from '@quality-center/workbench/impact';
+import {normalizeBusinessBaseline} from '@quality-center/workbench/records';
 
 function fixture() {
   const catalog = JSON.parse(readFileSync(new URL('../examples/quality/python/quality.json',import.meta.url)));

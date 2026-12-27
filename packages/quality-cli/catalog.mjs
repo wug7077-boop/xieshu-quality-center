@@ -1,2 +1,5 @@
-// Keep the original pilot API and share one validator with the read-only workbench.
-export { compareCatalogs, validateCatalog } from '@xieshu-v2/quality-center/catalog';
+import { compareCatalogs as compare } from '@quality-center/contract';
+export { validateCatalog } from '@quality-center/contract';
+
+// Historical Node baseline runs execute the selectors directly.
+export const compareCatalogs = (before, after) => compare(before, after, {importOnly:false});

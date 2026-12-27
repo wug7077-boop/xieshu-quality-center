@@ -93,7 +93,7 @@ test('跳过换成链接的文件和越界的导入，超大源码、损坏装�
   assert.ok(!scan.sources.includes('src/contract.ts'));
 });
 
-test('协枢 Cordis Service 子类通过 super 声明服务，普通父类和无依赖插件不会伪造服务', t => {
+test('Cordis Service 子类通过 super 声明服务，普通父类和无依赖插件不会伪造服务', t => {
   const root = project(t, {
     'packages/records/src/index.mjs': `
       import { Service as CordisService } from '@deepseek-ai/cordis'
@@ -114,12 +114,12 @@ test('协枢 Cordis Service 子类通过 super 声明服务，普通父类和无
 test('装配只保留有效包名，不披露配置中的路径或私有地址', t => {
   const root = project(t, {
     'cordis.patch.yml': `- insert:
-    - name: '@xieshu-v2/quality-center'
+    - name: '@quality-center/workbench'
     - name: '../private'
     - name: 'https://example.invalid/internal'
 `,
   });
   const scan = scanProject(root, 'node');
-  assert.deepEqual(scan.assemblies, [{path: 'cordis.patch.yml', plugins: ['@xieshu-v2/quality-center']}]);
+  assert.deepEqual(scan.assemblies, [{path: 'cordis.patch.yml', plugins: ['@quality-center/workbench']}]);
   assert.equal(scan.truncated, true);
 });

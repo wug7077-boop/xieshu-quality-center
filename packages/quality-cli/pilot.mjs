@@ -64,7 +64,7 @@ const {values} = parseArgs({options: {
   'whole-files': {type: 'boolean'},
   root: {type: 'string', default: '.'}, baseline: {type: 'string'}, catalog: {type: 'string'},
 }});
-if (!values.baseline) throw new Error('Usage: node scripts/quality/pilot.mjs --baseline FILE [--catalog FILE] [--root DIR] [--whole-files]');
+if (!values.baseline) throw new Error('Usage: node packages/quality-cli/pilot.mjs --baseline FILE [--catalog FILE] [--root DIR] [--whole-files]');
 const report = await pilot(values.root, values.baseline, values.catalog, values['whole-files']);
 console.log(JSON.stringify(report, null, 2));
 if (report.summary.needsReview) process.exitCode = 1;

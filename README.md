@@ -1,21 +1,57 @@
-# 协枢测试中心（xieshu-quality-center）
+# 测试中心 · Quality Center
 
-独立的跨项目工程质量与业务保护验证平台，包含：
+测试中心通过两份 v1 JSON 接入项目。项目维护**测试清单**，声明组件、行为和用例的关系。项目自己的运行器或内置采集器生成**项目报告**，记录受测提交、运行环境和逐项结果。中心核对这两份文件，保存证据，分析变化和复测范围。
 
-- `@xieshu-v2/quality-runtime`：纯运行时契约、文件原语、宿主桥接端口（`./host`）、常驻巡检策略（`./policy`）与只读任务/检出投影协议（`./tasks`、`./work`、`./status`）。
-- `@xieshu-v2/quality-center`：只读 DSH 工作台插件、离线单页渲染器（`./offline`）与浏览器/CLI/MCP 共享投影逻辑；内置独立外壳并通过共享 Cordis 宿主协议无缝拼装进统一工作台。
-- `@xieshu-v2/quality-cli`：通用 CLI、只读 stdio MCP、Node/Python 采集适配器、静态扫描、批量登记、CI 分片汇总、远端主线核对与持续巡检引擎。
+## 先导入一份报告
 
-## 快速使用
+在本仓根目录使用 Node.js 24，安装锁定的依赖。下面的示例无需目标项目、Git 远端、宿主服务或数据库。
 
 ```sh
 npm ci --ignore-scripts
-npm run check:architecture
-npm test
-node bin/quality-center.mjs --version
-node bin/quality-center.mjs discover --root examples/quality/python --adapter python
+sample=packages/quality-contract/examples
+center=$(mktemp -d)
+node bin/quality-center.mjs validate --catalog "$sample/catalog.json" --report "$sample/project-report.json"
+node bin/quality-center.mjs publish --catalog "$sample/catalog.json" --report "$sample/project-report.json" --directory "$center" --offline
+node bin/quality-center.mjs overview --directory "$center" --kind all
+node bin/quality-center.mjs serve --directory "$center"
 ```
 
-## 宿主接入契约
+打开 `serve` 输出的本机地址，选择「全部轮次」，也可在地址末尾追加 `#kind=all`。示例 `demo/temperature` 有 1 条通过的用例，属于独立试验。默认总览只显示已核对的远程主线。按 Ctrl+C 关闭服务，仍可直接打开 `$center/index.html` 查看离线快照。
 
-外部编排平台（如 `xieshu-v2`）通过 `@xieshu-v2/quality-runtime/host` 的 `registerQualityHost()` 注入可选宿主能力（受管名册读取、工作进度投影、操作员整改委派与自身采集器），通用测试中心不反向依赖宿主源码。
+## 选择接入方式
+
+| 使用场景 | 项目需要提供的内容 | 入口 |
+| --- | --- | --- |
+| 已有 Go、Java、Python 等测试流水线 | v1 清单、项目报告 | [契约包与跨语言示例](packages/quality-contract/README.md) |
+| 希望直接采集 Node.js 或 Python 用例 | 可信 Git 检出、经复核的清单 | [发现、登记、采集和 CI](docs/how-to/quality-onboarding.md) |
+| 管理多项目证据 | 为同一个中心目录逐份导入，或维护显式项目列表 | [工作台](docs/how-to/quality-center.md) · [持续巡检](docs/how-to/quality-sync.md) |
+| 嵌入其他平台 | 按需提供 HTTP 挂载、名册、进度或整改能力 | [宿主接入](docs/how-to/quality-host.md) |
+
+## 分发
+
+契约可以单独安装。需要完整工具时把四个包一起交给使用方。本例直接安装本地压缩包，无需预先发布 npm 包。
+
+```sh
+dist=$(mktemp -d)
+npm pack ./packages/quality-contract --pack-destination "$dist"
+npm pack ./packages/quality-runtime ./packages/quality-center ./packages/quality-cli --pack-destination "$dist"
+npm install --prefix "$dist/tool" --ignore-scripts "$dist"/*.tgz
+"$dist/tool/node_modules/.bin/quality-center" --version
+```
+
+| 包 | 责任 |
+| --- | --- |
+| `@quality-center/contract` | 零第三方依赖。v1 Schema、校验器、示例和 `quality-contract` 命令 |
+| `@quality-center/runtime` | 本地文件、巡检策略、任务记录和宿主接口 |
+| `@quality-center/workbench` | 只读工作台、本地服务、离线页和查询逻辑 |
+| `@quality-center/cli` | `quality-center` 命令、Node/Python 采集、CI、只读 MCP |
+| `@quality-center/dsh` | 可选的 DSH/Cordis 挂载适配器，单独安装 |
+
+## 迁移与验证
+
+- 命令统一为 `quality-center <子命令>`。源码方式使用 `node bin/quality-center.mjs <子命令>`。清单默认位于目标仓的 `.quality-center/project.json`，报告默认位于调用目录的 `.quality-center/reports/`。
+- 旧文件不自动迁移。可以继续用 `--catalog FILE` 和 `--directory DIR` 指向原位置。普通 v1 报告仍可单独导入。只有同时提供清单时才会核对原始清单摘要和映射。
+- 需要专用来源校验的实包和断言证据由[项目示例入口](examples/quality/tunnel/README.md)显式加载校验器。普通导入不会执行清单或报告指定的代码。
+- 运行 `npm run check:architecture` 检查包边界，运行 `npm test` 验证契约、分发与各项治理功能。
+
+[设计说明](docs/explanation/design/quality-center.md) · [验收要求](docs/reference/quality-center-spec.md) · [手动接入 Skill](skills/quality-center/SKILL.md)

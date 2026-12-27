@@ -1,5 +1,7 @@
-// Explicit host bridge contract for optional platform integrations (e.g. Xieshu).
+// Explicit host bridge contract for optional platform integrations.
 // Generic Testing Center code depends only on this port, never on host internals.
+
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 const functionCapabilities = [
   'defaultRegistryPath',
@@ -10,7 +12,7 @@ const functionCapabilities = [
   'readWorkSnapshot',
   'readIssue',
   'assertIssueApproved',
-  'resolveOperatorEndpoint',
+  'dispatchRemediation',
 ];
 
 const selfCollectorMethods = ['releaseManifest', 'selfReceipt', 'selfInputs', 'collectSelf'];
@@ -68,6 +70,9 @@ export function validateQualityHost(adapter) {
   return Object.freeze(normalized);
 }
 
+// Registration supplies a process default. Scoped overrides, including an
+// explicit null, must never change the default for a concurrent request.
+const scopedHost = new AsyncLocalStorage();
 let activeHost = null;
 
 export function registerQualityHost(adapter) {
@@ -78,7 +83,8 @@ export function registerQualityHost(adapter) {
 
 export function getQualityHost(override) {
   if (override !== undefined) return override == null ? null : validateQualityHost(override);
-  return activeHost;
+  const scoped = scopedHost.getStore();
+  return scoped === undefined ? activeHost : scoped;
 }
 
 export function requireQualityHost(override, capability, message) {
@@ -91,10 +97,5 @@ export function requireQualityHost(override, capability, message) {
 }
 
 export async function withQualityHost(adapter, fn) {
-  const previous = registerQualityHost(adapter);
-  try {
-    return await fn();
-  } finally {
-    activeHost = previous;
-  }
+  return scopedHost.run(adapter == null ? null : validateQualityHost(adapter), fn);
 }

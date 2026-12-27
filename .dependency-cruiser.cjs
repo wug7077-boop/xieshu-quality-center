@@ -50,9 +50,30 @@ function workspaceExportPatterns(rootDir = process.cwd()) {
 module.exports = {
   forbidden: [
     {
+      name: 'quality-contract-independent',
+      severity: 'error',
+      comment: '契约只依赖标准库，必须能单独打包并在宿主和执行器之外校验。',
+      from: { path: '^packages/quality-contract/' },
+      to: { reachable: true, path: ['^packages/(?!quality-contract/)', '^(?:bin|examples|test|scripts)/', '(^|/)node_modules/'] },
+    },
+    {
+      name: 'quality-contract-no-io',
+      severity: 'error',
+      comment: '只有契约包的命令行入口可以读取文件，数据校验不能访问环境、网络或启动进程。',
+      from: { path: '^packages/quality-contract/(?!cli\\.mjs$)' },
+      to: { reachable: true, path: ioModules },
+    },
+    {
+      name: 'standalone-no-host-or-project',
+      severity: 'error',
+      comment: '独立发行包不加载宿主框架、业务样例和测试代码。',
+      from: { path: '^packages/quality-(?:cli|center|runtime|contract)/' },
+      to: { reachable: true, path: ['^packages/quality-dsh/', '^(?:examples|test)/', dshPackages] },
+    },
+    {
       name: 'quality-runtime-pure',
       severity: 'error',
-      comment: '@xieshu-v2/quality-runtime 仅承载纯运行时契约与文件原语，不得依赖 DSH/Cordis 或其他 workspace 包。',
+      comment: '@quality-center/runtime 仅承载纯运行时契约与文件原语，不得依赖 DSH/Cordis 或其他 workspace 包。',
       from: { path: '^packages/quality-runtime/' },
       to: { reachable: true, path: ['^bin/', '^packages/(?!quality-runtime/)', dshPackages] },
     },
@@ -61,7 +82,7 @@ module.exports = {
       severity: 'error',
       comment: '浏览器客户端不得导入服务端模块、CLI 或 Node IO。',
       from: { path: '^packages/quality-center/client/' },
-      to: { reachable: true, path: ['^packages/quality-center/src/', '^packages/quality-cli/', '^packages/quality-runtime/', '^bin/', ioModules] },
+      to: { reachable: true, path: ['^packages/quality-center/src/', '^packages/quality-contract/(?!browser\\.js$)', '^packages/quality-cli/', '^packages/quality-runtime/', '^bin/', ioModules] },
     },
     {
       name: 'quality-center-no-cli',

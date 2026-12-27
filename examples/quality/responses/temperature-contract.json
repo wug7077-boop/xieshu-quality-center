@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "repository": "demo/temperature",
+  "interfaceId": "ShouldAlarm",
+  "version": "1",
+  "required": {
+    "ok": "boolean",
+    "result.alarm": "boolean",
+    "result.celsius": "number"
+  }
+}

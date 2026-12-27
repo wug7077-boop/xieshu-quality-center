@@ -2,14 +2,14 @@
 // No tool accepts paths, commands or raw reports.
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
-import metadata from '@xieshu-v2/quality-center/package.json' with { type:'json' };
-import { readQualityRecords } from '@xieshu-v2/quality-center/records';
+import metadata from './package.json' with { type:'json' };
+import { readQualityRecords } from '@quality-center/workbench/records';
 import { deliveryFor, projectSnapshot, dependencyInventory, roundKind, roundLabels, scopedSnapshots,
-  recordIssues, selectQualityRuns } from '@xieshu-v2/quality-center/projection';
-import { businessProtection, businessSummary, regressionPlan } from '@xieshu-v2/quality-center/impact';
-import { assemblyView, qualityPortfolio, registrationPlan } from '@xieshu-v2/quality-center/governance';
-import {remediationBoard} from '@xieshu-v2/quality-center/remediation';
-import {dataFreshness, issueTrackingPortfolio} from '@xieshu-v2/quality-center/issue-tracking';
+  recordIssues, selectQualityRuns } from '@quality-center/workbench/projection';
+import { businessProtection, businessSummary, regressionPlan } from '@quality-center/workbench/impact';
+import { assemblyView, qualityPortfolio, registrationPlan } from '@quality-center/workbench/governance';
+import {remediationBoard} from '@quality-center/workbench/remediation';
+import {dataFreshness, issueTrackingPortfolio} from '@quality-center/workbench/issue-tracking';
 
 const project = ['repository','runId','kind'];
 const kindSchema = {type:'string',enum:Object.keys(roundLabels),
@@ -123,7 +123,7 @@ export async function serveQuality(directory) {
       if (initialized || typeof params?.protocolVersion !== 'string') return failure(id,-32602,'Invalid initialization');
       initialized = true;
       return response(id,{protocolVersion:'2025-06-18',capabilities:{tools:{}},
-        serverInfo:{name:'xieshu-quality',version:metadata.version}});
+        serverInfo:{name:'quality-center',version:metadata.version}});
     }
     if (!initialized) return failure(id,-32002,'Server not initialized');
     if (method === 'tools/list') return response(id,{tools});

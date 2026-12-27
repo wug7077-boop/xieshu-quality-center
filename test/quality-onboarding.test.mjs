@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { normalizeSnapshot, readQualityRecords } from '@xieshu-v2/quality-center/records';
-import { regressionPlan } from '@xieshu-v2/quality-center/impact';
+import { normalizeSnapshot, readQualityRecords } from '@quality-center/workbench/records';
+import { regressionPlan } from '@quality-center/workbench/impact';
 
 const python = new URL('../examples/quality/python/', import.meta.url);
 const cli = fileURLToPath(new URL('../packages/quality-cli/cli.mjs', import.meta.url));
@@ -19,7 +19,7 @@ function fixture(t) {
   cpSync(python, root, {recursive: true});
   const env = {PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: '1'};
   const git = (...args) => execFileSync('git', args, {cwd: root, env});
-  writeFileSync(path.join(root, '.gitignore'), '.xieshu/\n');
+  writeFileSync(path.join(root, '.gitignore'), '.quality-center/\n');
   git('init', '-q');
   git('add', '.');
   git('-c', 'user.email=trial@example.invalid', '-c', 'user.name=Trial', 'commit', '-qm', 'init');
@@ -34,12 +34,12 @@ function fixture(t) {
 test('quality 命令从调用仓初始化，配置与报告均不覆盖，拒绝默认目录符号链接、错仓和执行空目录', t => {
   const {root, dir, run, git} = fixture(t);
   assert.equal(JSON.parse(run(['--version'], 0, launcher)).schemaVersion, 1);
-  symlinkSync(dir, path.join(root, '.xieshu'));
+  symlinkSync(dir, path.join(root, '.quality-center'));
   run(['init'], 2);
-  rmSync(path.join(root, '.xieshu'));
+  rmSync(path.join(root, '.quality-center'));
   const result = JSON.parse(run(['init'], 0, launcher));
   assert.equal(result.repository, 'local/temperature');
-  assert.equal(result.file, path.join(root, '.xieshu/quality/project.json'));
+  assert.equal(result.file, path.join(root, '.quality-center/project.json'));
   run(['init'], 2);
   assert.equal(JSON.parse(run(['doctor'], 1)).cases, 0);
   run(['collect'], 2);
@@ -155,6 +155,33 @@ test('循环关系、跨组件共用例、移除保护、声明无使用方和�
   assert.throws(() => regressionPlan(current,{...previous,catalog:{...previous.catalog,repository:'another/repo'}}));
 });
 
+test('doctor 仅认可与干净检出及实际扫描相符的测试提供方，夹具升级后重新提示', t => {
+  const {root,dir,run,git} = fixture(t);
+  const file='acceptance.mjs';
+  const contents="export function apply(ctx) { ctx.provide('wire', {}); }\n";
+  const save = body => {
+    writeFileSync(path.join(root,file),body);
+    git('add',file);
+    git('-c','user.email=trial@example.invalid','-c','user.name=Trial','commit','-qm','fixture');
+  };
+  save(contents);
+  const data=read(path.join(root,'quality.json'));
+  data.quality={templates:['python'],framework:'unittest',runtime:'Python 3',rules:['quality.json'],baseline:'quality.json'};
+  for (const c of data.components) c.responsibility=c.title;
+  data.behaviors[0].interfaces.push('wire');
+  data.components.find(c=>c.id==='alarms').paths.push(file);
+  const blob=git('rev-parse','HEAD:'+file).toString().trim();
+  data.contracts=[{id:'wire',providerId:'decoder',consumers:[],fixtureProviders:[{componentId:'alarms',file,blob}]}];
+  const catalog=path.join(dir,'catalog.json');
+  writeFileSync(catalog,JSON.stringify(data));
+  const flagged=code=>JSON.parse(run(['doctor','--catalog',catalog],code)).audit.findings.some(f=>f.id==='provide.alarms.wire');
+  assert.equal(flagged(0),false);
+  writeFileSync(path.join(root,file),contents+'// changed\n');
+  assert.equal(flagged(1),true);
+  save(contents+'// changed\n');
+  assert.equal(flagged(1),true);
+});
+
 test('组合模板从扫描建议到显式登记，巡检、采集、接口复测和项目总览共用本地回执', t => {
   const {root,dir,run,git} = fixture(t);
   const plan = JSON.parse(run(['discover']));
@@ -162,7 +189,7 @@ test('组合模板从扫描建议到显式登记，巡检、采集、接口复�
   assert.ok(plan.plan.sources.includes('decoder.py'));
   run(['init','--templates','module,misspelled'],2);
   run(['init','--template','quality.json','--templates','python,module,api']);
-  const file = path.join(root,'.xieshu/quality/project.json');
+  const file = path.join(root,'.quality-center/project.json');
   const data = read(file);
   assert.deepEqual(data.quality.templates,['python','module','api']);
   const doctor = JSON.parse(run(['doctor'],1));

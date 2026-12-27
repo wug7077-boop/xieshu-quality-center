@@ -109,6 +109,7 @@ function treeList(rows, active) {
 
 function interfaceIds(component) {
   const contracts = (current.catalog.contracts ?? []).filter(row => !component || row.providerId === component.id ||
+    row.fixtureProviders?.some(f => f.componentId === component.id) ||
     row.consumers.some(c => c.componentId === component.id));
   return new Set([...contracts, ...(component ?? view).interfaces].map(item => item.id));
 }
@@ -117,6 +118,9 @@ function componentGovernance(component) {
   const roles = [];
   for (const row of current.catalog.contracts ?? []) {
     if (row.providerId === component.id) roles.push(button('contract', row.id, '提供 · ' + row.id, 'chip'));
+    if (row.fixtureProviders?.some(f => f.componentId === component.id)) {
+      roles.push(button('contract', row.id, '验收夹具 · ' + row.id, 'chip'));
+    }
     if (row.consumers.some(c => c.componentId === component.id)) {
       roles.push(button('contract', row.id, '消费 · ' + row.id, 'chip'));
     }
@@ -210,8 +214,6 @@ function verificationEvidence(componentId) {
     (!componentId || item.componentIds.includes(componentId)));
   const status = {matched:'符合约定',missing:'缺少字段','type-changed':'类型变化',passed:'对照通过',
     detected:'检出变异',survived:'未拦住变异','not-reached':'未触达变异路径'};
-  const labels = {control:'原样对照','store-exact':'存储层 · 精确断言','store-weak':'存储层 · 宽松断言',
-    'service-existing':'服务层 · 原有断言','service-late':'服务层 · 补充旧修订断言','service-restored':'恢复实现'};
   const source = {'local-git-archive':'隔离副本实跑',fixture:'模拟响应',recorded:'已录制响应'};
   if (!entries.length) return '';
   return '<div class="detail verification"><h3>断言与接口验证 · ' + entries.length + '</h3>' +
@@ -222,7 +224,7 @@ function verificationEvidence(componentId) {
         (item.verdict === 'reproduced' ? '已复现保护缺口' : '与预期不符');
       const inputs = contract ? [['提供方版本',item.providerVersion],['约定版本',item.contractVersion],
         ['约定摘要',item.contractDigest],['响应摘要',item.receiptDigest]] :
-        [['运行时',item.node],['测试摘要',item.testDigest],['变异','409 → 400']];
+        [['运行时',item.node],['测试摘要',item.testDigest],['变异',item.mutation ? item.mutation.from + ' → ' + item.mutation.to : '未提供']];
       return '<details class="relation-item"><summary>' + badge(source[item.source]) + ' ' +
         esc(item.interfaceId) + ' · ' + esc(short(item.headSha)) + ' ' + badge(matches ? (item.catalogDigest === current.catalogDigest ? '同提交与清单' : '同提交 · 独立清单') : '独立版本') +
         ' ' + badge(title,item.verdict === 'matched' ? 'good' : 'warn') + '</summary>' +
@@ -230,7 +232,7 @@ function verificationEvidence(componentId) {
           ['关联组件',item.componentIds.map(componentName).join('、')],['复测用例',item.retestIds.join('、') || '未登记'],
           ['清单摘要',item.catalogDigest], ...inputs]) +
         item.checks.map(check => '<p>' + esc(contract ? check.field + ' · 期望 ' + check.expected + ' · 实际 ' +
-          (check.actual ?? '缺失') : (labels[check.id] ?? check.id) + ' · 触达 ' + check.hits + ' 次') + ' ' +
+          (check.actual ?? '缺失') : (check.label ?? check.id) + ' · 触达 ' + check.hits + ' 次') + ' ' +
           badge(status[check.status] ?? check.status,['matched','passed','detected'].includes(check.status) ? 'good' : 'warn') +
           '</p>').join('') + '</details>';
     }).join('') + '</div>';
@@ -571,6 +573,7 @@ function history() {
     ...item.componentIds ?? [], ...item.interfaces ?? [], item.type, ...item.dependsOn ?? [], ...item.paths ?? [],
     item.responsibility, item.architectureLayer, item.host, item.profile, item.sharedKey,
     item.providerId && '提供方 ' + item.providerId, item.external && '外部提供',
+    ...(item.fixtureProviders ?? []).map(f => '验收夹具 ' + f.componentId + ' ' + f.file + ' ' + f.blob.slice(0,12)),
     ...(item.consumers ?? []).map(c => '消费方 ' + c.componentId + (c.optional ? ' 可选' : ' 必需') + ' ' + (c.version ?? '')),
     ...Object.entries(item.attributes ?? {}).map(([k,v]) => k + '=' + v)].filter(Boolean).join(' · ') : '—';
   html += toolbar('登记变化', select('change','变化类别',[['','全部变化'],...['added','removed','modified','moved']
@@ -642,7 +645,7 @@ function showCase(id,defects) {
   const source = current.dirty || current.checkoutChanged ? '查看 HEAD 源码，工作树有差异' : '查看此提交的测试源码 ↗';
   const packed = current.packed;
   const proof = !packed ? [] : packed.caseId === item.id ?
-    [['执行来源','DSH 实包浏览器回归'],['实包运行号',packed.packedRunId],['实包开始',when(packed.packedStartedAt)],
+    [['执行来源','实包回归'],['实包运行号',packed.packedRunId],['实包开始',when(packed.packedStartedAt)],
       ['实包结束',when(packed.packedFinishedAt)],['实包报告摘要',packed.packedDigest],['主包摘要',packed.packageDigest]] :
     [['执行来源','本地测试'],['本地运行号',packed.localRunId],['本地开始',when(packed.localStartedAt)],['本地报告摘要',packed.localDigest]];
   const ctxTask = activeIssueContext?.item?.task ?? null;
@@ -938,7 +941,7 @@ function render() {
     const reason = linked.length > 1 ? '多个项目使用相同运行号，请先指定项目。' :
       messages.length ? messages.join(' ') + '当前无法确认所选项目或轮次的采集情况。' :
       target != null ? '尚未接入测试中心或没有可用快照。请先在项目内确认质量清单，再导入首轮回执。' :
-      '还没有测试快照。请先使用 scripts/quality/center.mjs 导入本地报告。';
+      '还没有测试快照。请先使用 quality-center publish --report FILE 导入本地报告。';
     panel.innerHTML = (!target && !repos.length ? freshnessBanner(tracking.freshness, {offline: Boolean(offline)}) + capacityNotice(records.capacity)+servicePanel(records.service,Boolean(offline),records.changed)+monitorPanel(records.monitor,new Set(),Boolean(records.service)) : '') + empty((target ? target + ' · ' : '') + reason) + '<div class="flex">' +
       (repos.length ? button('reset','','返回质量总览') : '') + (target ? governanceLink(target,governancePath) : '') + '</div>';
     return;

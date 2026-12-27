@@ -3,8 +3,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { normalizeSnapshot, ciOrigin } from '@xieshu-v2/quality-center/records';
-import { validateCatalog } from '@xieshu-v2/quality-center/catalog';
+import { catalogDigest, validateReport, validateCatalog, ciOrigin } from '@quality-center/contract';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const reject = () => { throw new Error('CI 仓库、受测提交、清单、环境、轮次或分片不匹配'); };
@@ -12,7 +11,7 @@ const reject = () => { throw new Error('CI 仓库、受测提交、清单、环�
 // The CI coordinator owns the plan. Never infer the expected file set from returned shards.
 export function ciPlan(input, bytes, revision) {
   const catalog = JSON.parse(bytes);
-  validateCatalog(catalog, {importOnly:true});
+  validateCatalog(catalog);
   if (catalog.cases.some(c => c.level === 'L2' || c.level === 'L3')) {
     throw new Error('本地 CI 分片不能提供 L2 或 L3 的项目运行证据');
   }
@@ -25,7 +24,7 @@ export function ciPlan(input, bytes, revision) {
       head !== revision.headSha || !/^[\da-f]{40}$/.test(head) || typeof run !== 'string' ||
       !/^[\w][\w.-]{0,179}$/.test(run) || !runtime?.trim() || runtime.length > 180 ||
       shards > files.length) reject();
-  return {schemaVersion:1,repository,head,trigger,run,runtime,shards,...(delivery && {delivery}),catalogDigest:digest(bytes),
+  return {schemaVersion:1,repository,head,trigger,run,runtime,shards,...(delivery && {delivery}),catalogDigest:catalogDigest(bytes),
     groups:Array.from({length:shards},(_,i) => files.filter((_,index) => index % shards === i))};
 }
 
@@ -53,7 +52,6 @@ export function mergeShards(plan, bytes, directory) {
   if (!isDeepStrictEqual(plan,ciPlan(plan,bytes,revision))) reject();
   const entries = readdirSync(directory,{withFileTypes:true});
   if (entries.length !== plan.shards || entries.some(e => !e.isFile() || !/^[1-9]\d*\.json$/.test(e.name))) reject();
-  const catalog = JSON.parse(bytes);
   const reports = plan.groups.map((_,index) => {
     const shard = String(index+1);
     const file = join(directory,shard+'.json');
@@ -63,8 +61,7 @@ export function mergeShards(plan, bytes, directory) {
     const binding = bindPlan(plan,bytes,revision,shard);
     if (raw.mode !== 'quality-shard' || raw.trigger !== plan.trigger || raw.shard !== shard ||
         raw.planDigest !== binding.planDigest || raw.ci !== undefined || raw.round !== undefined) reject();
-    const row = normalizeSnapshot({...raw,mode:'project-report'});
-    if (!isDeepStrictEqual(row.catalog, normalizeSnapshot({...row,catalog}).catalog)) reject();
+    const row = validateReport({...raw,mode:'project-report'}, {catalogBytes:bytes});
     shardReceipt(binding,row);
     return row;
   });
@@ -72,7 +69,7 @@ export function mergeShards(plan, bytes, directory) {
   const common = ({startedAt,files,...context}) => context;
   if (reports.some(row => !isDeepStrictEqual(common(row),common(reports[0])))) reject();
   const startedAt = reports.map(r => r.startedAt).sort()[0];
-  return normalizeSnapshot({...reports[0],startedAt,files:reports.flatMap(r => r.files),
+  return validateReport({...reports[0],startedAt,files:reports.flatMap(r => r.files),
     ci:ciOrigin(plan)});
 }
 

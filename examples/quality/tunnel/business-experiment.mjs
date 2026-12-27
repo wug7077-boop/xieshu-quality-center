@@ -6,40 +6,12 @@ import {mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileS
 import {devNull, tmpdir} from 'node:os';
 import path from 'node:path';
 import {isDeepStrictEqual, parseArgs} from 'node:util';
-import {archiveModules, linkArchiveModules} from './archive-dependencies.mjs';
-import {businessDiagnostic} from './business-diagnostic.mjs';
-import {checkout} from './checkout.mjs';
+import {businessDiagnostic} from '@quality-center/cli/business-diagnostic';
+import {checkout} from '@quality-center/cli/checkout';
 
-const root = process.cwd();
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-const xieshuSha = 'e21a0d203a9e25e4df98edda73143e3a1da584ab';
 const tunnelSha = '972ca3618abd3333549865ea14f8a52d4dc1a9af';
 
-const wake = {
-  caseId:'wake.disconnect', behaviorId:'sender.reconnect', componentId:'wakegw',
-  target:'src/control/wake-gateway.mjs',
-  mutation:'终端恢复后，向模拟的 Orca 发送端重复投递同一条唤醒通知。',
-  difference:{actual:['term_replacement','term_replacement'],expected:['term_replacement']},
-  selector:{file:'test/communication-message-wake.test.mjs',
-    name:'#309 a mid-cycle terminal loss clears health and defers delivery until recovery'},
-  testDigest:'90223ba2ced5944eb38d3d705a03765492f47cdcc92703d13abc57fb4df4f120',
-  site:'receipt = await transport.send(first.sessionId, reserved.mail);',
-  inject:(mark,site) => mark + '; await transport.send(first.sessionId, reserved.mail); ' + site,
-  assertion:'assert.deepEqual(sends, [handle]);',
-  relaxed:'assert.ok(sends.includes(handle));',
-  weak:true,
-};
-const drain = {
-  caseId:'drain.recover.container.contract', behaviorId:'drain.recover.container', componentId:'dbMain',
-  target:'src/control/project-admission.mjs',
-  mutation:'恢复容器排空前的任务预留时，把原工单标题换成另一张工单的标题。',
-  difference:{actual:'Issue 307',expected:'Issue 306'},
-  selector:{file:'test/lifecycle-drain.test.mjs',
-    name:'draining container recovers the original intake reservation and rejects a new operation key'},
-  testDigest:'76e70b08ccd2311bc5d07e9b0f72395c4aa6ddba467398e76ea8c39cc8852aac',
-  site:'issueTitle: observed.title',
-  inject:mark => "issueTitle: (" + mark + ", 'Issue 307')",
-};
 const tunnel = {
   caseId:'preset.concurrent-save', behaviorId:'preset.concurrent', componentId:'environment',
   target:'dist/plugins/environment/environment-store.js',
@@ -56,7 +28,7 @@ const tunnel = {
 };
 
 function trialVerdict({caseId,behaviorId,componentId,file,name,control,trigger,restored,weak}) {
-  const rule = [wake,drain,tunnel].find(row => row.caseId === caseId);
+  const rule = tunnel.caseId === caseId ? tunnel : null;
   if (!rule || rule.behaviorId !== behaviorId || rule.componentId !== componentId ||
       rule.selector.file !== file || rule.selector.name !== name) return 'unavailable';
   const rows = [control,trigger,restored,...(rule.weak ? [weak] : [])];
@@ -87,7 +59,7 @@ export function assessBusinessCheck(baseline,trial) {
 // Match only the exact registered top-level event and known assertion values.
 // A crashing runner, skipped case or unrelated failure is never a detection.
 export function businessEvent(caseId,receipt,exitCode,hits) {
-  const rule = [wake,drain,tunnel].find(row => row.caseId === caseId);
+  const rule = tunnel.caseId === caseId ? tunnel : null;
   const event = receipt?.events?.[0];
   const unavailable = {status:'unavailable'};
   if (!rule || !event || receipt.environmentError || receipt.events.length !== 1 ||
@@ -96,7 +68,7 @@ export function businessEvent(caseId,receipt,exitCode,hits) {
   if (exitCode === 0 && receipt.summary.success === true && event.status === 'pass') return {status:'passed'};
   const error = event.reason;
   if (exitCode === 1 && receipt.summary.success === false && event.status === 'fail' && hits > 0 &&
-      error?.code === 'ERR_ASSERTION' && error.operator === (rule === wake ? 'deepStrictEqual' : 'strictEqual') &&
+      error?.code === 'ERR_ASSERTION' && error.operator === 'strictEqual' &&
       isDeepStrictEqual(rule.difference,{actual:error.actual,expected:error.expected})) {
     return {status:'detected',difference:rule.difference};
   }
@@ -170,21 +142,19 @@ function check(dir,rule,baseline) {
 const aggregate = rows => rows.some(row => row.verdict === 'unavailable') ? 'unavailable' :
   rows.every(row => row.verdict === 'reproduced') ? 'reproduced' : 'mismatch';
 
-function experiment(source,project,dependencyRoot) {
-  const isTunnel = project === 'tunnel';
-  const repository = isTunnel ? 'wug7077-boop/dsh-tunnel-view' : 'wug7077-boop/xieshu-v2';
+function experiment(source) {
+  const repository = 'wug7077-boop/dsh-tunnel-view';
   const report = {repository,source:'local-git-archive',verdict:'unavailable',checks:[],
-    scope:isTunnel ? '指定业务基线的 TypeScript 编译产物、实际存储和临时预设文件。未运行打包端或浏览器。'
-      : '固定业务基线提交的唤醒网关、任务准入和临时 SQLite。Orca 投递、工单读取和排空探测使用替身。仅用于历史诊断，不能证明当前版本已受保护。'};
+    scope:'指定业务基线的 TypeScript 编译产物、实际存储和临时预设文件。未运行打包端或浏览器。'};
   const dir = mkdtempSync(path.join(tmpdir(),'quality-business-'));
   let step = 'checkout';
   try {
     const cwd = realpathSync(source);
     const revision = checkout(cwd);
     if (revision.repository !== repository) throw new Error('wrong-repository');
-    const headSha = isTunnel ? tunnelSha : xieshuSha;
+    const headSha = tunnelSha;
     step = 'business-baseline';
-    const bytes = readFileSync(new URL('pilots/' + project + '-business.json',import.meta.url));
+    const bytes = readFileSync(new URL('pilots/tunnel-business.json',import.meta.url));
     const baseline = JSON.parse(bytes);
     if (baseline.repository !== repository || baseline.sourceSha !== headSha) throw new Error('wrong-baseline');
     Object.assign(report,{headSha,checkoutSha:revision.headSha,checkoutDirty:revision.dirty,
@@ -197,20 +167,16 @@ function experiment(source,project,dependencyRoot) {
     execFileSync('git',['archive','--format=tar','--output=' + archive,headSha],{...options,cwd});
     execFileSync('tar',['-xf',archive],options);
     step = 'dependencies';
-    const modules = isTunnel ? path.join(cwd,'node_modules') : archiveModules(cwd,dependencyRoot);
-    report.dependencies = dependencyRoot === undefined ? 'local-node-modules' : 'archive-node-modules';
+    const modules = path.join(cwd,'node_modules');
+    report.dependencies = 'local-node-modules';
     report.lockDigest = digest(readFileSync(path.join(dir,'package-lock.json')));
     report.installedLockDigest = digest(readFileSync(path.join(modules,'.package-lock.json')));
-    if (isTunnel) {
-      symlinkSync(modules,path.join(dir,'node_modules'),'dir');
-      report.compiler = JSON.parse(readFileSync(path.join(modules,'typescript/package.json'))).version;
-      step = 'build';
-      execFileSync(process.execPath,['node_modules/typescript/bin/tsc','-p','tsconfig.json'],options);
-    } else linkArchiveModules(dir,modules);
-    for (const rule of isTunnel ? [tunnel] : [wake,drain]) {
-      step = rule.caseId;
-      report.checks.push(check(dir,rule,baseline));
-    }
+    symlinkSync(modules,path.join(dir,'node_modules'),'dir');
+    report.compiler = JSON.parse(readFileSync(path.join(modules,'typescript/package.json'))).version;
+    step = 'build';
+    execFileSync(process.execPath,['node_modules/typescript/bin/tsc','-p','tsconfig.json'],options);
+    step = tunnel.caseId;
+    report.checks.push(check(dir,tunnel,baseline));
     report.verdict = aggregate(report.checks);
   } catch {
     report.unavailableAt = step;
@@ -221,10 +187,10 @@ function experiment(source,project,dependencyRoot) {
 }
 
 function main() {
-  const {values} = parseArgs({options:{'tunnel-root':{type:'string'},'archive-deps-root':{type:'string'}}});
+  const {values} = parseArgs({options:{'tunnel-root':{type:'string'}}});
   if (!values['tunnel-root']) throw new Error('请指定可信的隧道仓库 --tunnel-root DIR');
   const report = {schemaVersion:1,mode:'business-experiment',runId:randomUUID(),startedAt:new Date().toISOString(),
-    node:process.version,projects:[experiment(root,'xieshu',values['archive-deps-root']),experiment(values['tunnel-root'],'tunnel')]};
+    node:process.version,projects:[experiment(values['tunnel-root'])]};
   report.verdict = aggregate(report.projects);
   console.log(JSON.stringify(report,null,2));
   process.exitCode = report.verdict === 'reproduced' ? 0 : report.verdict === 'mismatch' ? 1 : 2;

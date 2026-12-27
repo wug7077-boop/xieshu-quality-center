@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { regressionPlan } from '@xieshu-v2/quality-center/impact';
+import { regressionPlan } from '@quality-center/workbench/impact';
 import { projectSnapshot } from '../packages/quality-center/client/projection.js';
 
 function report() {

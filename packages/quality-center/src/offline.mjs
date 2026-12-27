@@ -6,11 +6,14 @@ const asset = name => readFile(new URL('../client/' + name, import.meta.url), 'u
 
 export async function renderOffline(records) {
   const moduleUrl = code => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
-  const projection = (await asset('projection.js')).replace('./interfaces.js', moduleUrl(await asset('interfaces.js')));
+  const contractUrl = moduleUrl(await readFile(new URL(import.meta.resolve('@quality-center/contract/browser')), 'utf8'));
+  const interfaces = (await asset('interfaces.js')).replace('./contract.js', contractUrl);
+  const projection = (await asset('projection.js')).replace('./interfaces.js', moduleUrl(interfaces));
   const projectionUrl = moduleUrl(projection);
   const impact = (await asset('impact.js')).replace('./projection.js', projectionUrl);
   const impactUrl = moduleUrl(impact);
-  const governance = (await asset('governance.js')).replace('./projection.js', projectionUrl);
+  const governance = (await asset('governance.js')).replace('./projection.js', projectionUrl)
+    .replace('./contract.js', contractUrl);
   const governanceUrl = moduleUrl(governance);
   const portfolio = (await asset('portfolio.js')).replaceAll('./projection.js', projectionUrl);
   const portfolioUrl = moduleUrl(portfolio);
@@ -38,6 +41,7 @@ export async function renderOffline(records) {
   const payload = {...records, generatedAt: records.generatedAt ?? new Date().toISOString()};
   const data = JSON.stringify(payload).replaceAll('<', '\\u003c');
   return (await asset('index.html'))
+    .replace('href="quality.svg"', 'href="data:image/svg+xml;base64,' + Buffer.from(await asset('quality.svg')).toString('base64') + '"')
     .replace('<link rel="stylesheet" href="shell.css">', '<style>' + await readShellCss() + '</style>')
     .replace('<link rel="stylesheet" href="quality.css">', '<style>' + await asset('quality.css') + '</style>')
     .replace('<script type="module" src="quality.js"></script>', () =>

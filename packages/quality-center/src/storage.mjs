@@ -2,7 +2,7 @@
 // and the write lock never use the .json suffix consumed by readQualityRecords.
 import {lstat,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
-import {withLease} from '@xieshu-v2/quality-runtime/files';
+import {withLease} from '@quality-center/runtime/files';
 
 export const recordLimits = {count:200, file:2 ** 20, bytes:16 * 2 ** 20};
 export const archiveMessage = '快照目录将超过 200 份记录或 16 MiB，请先归档旧轮次';

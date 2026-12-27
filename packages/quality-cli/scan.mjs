@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { devNull } from 'node:os';
 import path from 'node:path';
 import { parse } from 'yaml';
-import { relativeFile } from '@xieshu-v2/quality-center/catalog';
+import { relativeFile } from '@quality-center/contract';
 
 const require = createRequire(import.meta.url);
 const identifier = /^[a-zA-Z0-9][\w.-]{0,179}$/;

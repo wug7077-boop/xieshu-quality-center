@@ -1,4 +1,4 @@
-import { deliveryOrigin, deliveryKey, readDelivery } from './delivery.mjs';
+import { deliveryKey, readDelivery } from './delivery.mjs';
 export { bindDelivery, deliveryKey } from './delivery.mjs';
 import { normalizeVerification } from './verification.mjs';
 import { assessmentKey, bindAssessment } from './assessment.mjs';
@@ -9,13 +9,14 @@ import { businessBaselineIndex } from './business-baseline.mjs';
 import { constants } from 'node:fs';
 import { open, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { componentRecord, dependencyList, relativeFile, repositoryId, validateCatalog } from './catalog.mjs';
-import { normalizeObservation } from '../client/interfaces.js';
+import { relativeFile, repositoryId, normalizeSnapshot as normalizeReport } from '@quality-center/contract';
+export { governanceOf, reportCatalog, ciOrigin } from '@quality-center/contract';
+import { evidenceAdapter } from './evidence.mjs';
 import { compareRuns, repositoryKey } from '../client/projection.js';
-import { normalizeRound, readMainline } from './rounds.mjs';
-import {readServiceStatus} from '@xieshu-v2/quality-runtime/status';
-import {readTasks} from '@xieshu-v2/quality-runtime/tasks';
-import {readCheckouts,readWork} from '@xieshu-v2/quality-runtime/work';
+import { readMainline } from './rounds.mjs';
+import {readServiceStatus} from '@quality-center/runtime/status';
+import {readTasks} from '@quality-center/runtime/tasks';
+import {readCheckouts,readWork} from '@quality-center/runtime/work';
 import {readMonitor} from './monitor.mjs';
 export {saveMonitor,readMonitor} from './monitor.mjs';
 import { recordLimits } from './storage.mjs';
@@ -30,216 +31,14 @@ export { normalizeBusinessBaseline, businessBaselineFile } from './business-base
 const sha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
 const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const id = value => typeof value === 'string' && /^[\w][\w.-]*$/.test(value);
-const states = ['pass', 'fail', 'skip', 'todo', 'ambiguous', 'unobserved', 'incomplete'];
 const unique = entries => new Set(entries).size === entries.length;
 const ids = entries => Array.isArray(entries) && entries.every(id) && unique(entries);
 function requireRecord(condition) {
   if (!condition) throw new Error('测试记录的版本、来源或内容无效');
 }
 
-function architectureOf(model, repository, headSha) {
-  if (!model) return null;
-  requireRecord(model.repository === repository && model.headSha === headSha &&
-    ids(model.nodes.map(node => node.id)));
-  const nodes = model.nodes.map(({id, title, paths}) => {
-    requireRecord(typeof title === 'string' && title.trim() && unique(paths.map(item => item.path)));
-    return {id, title, paths: paths.map(({path, blob}) => {
-      requireRecord(relativeFile(path) && sha(blob));
-      return {path, blob};
-    })};
-  });
-  const known = new Set(nodes.map(row => row.id));
-  const edges = model.edges.map(({from, to}) => {
-    requireRecord(known.has(from) && known.has(to));
-    return {from, to};
-  });
-  return {repository, headSha, nodes, edges};
-}
-
-export function governanceOf(value, catalog, headSha) {
-  requireRecord(value && typeof value === 'object' && !Array.isArray(value));
-  const {tracked, observations, scan} = value;
-  const out = {};
-  if (tracked !== undefined) {
-    requireRecord(Array.isArray(tracked) && unique(tracked.map(row => row.path)));
-    out.tracked = tracked.map(({path, blob}) => {
-      requireRecord(relativeFile(path) && sha(blob));
-      return {path, blob};
-    });
-  }
-  if (observations !== undefined) {
-    requireRecord(Array.isArray(observations) && unique(observations.map(row =>
-      JSON.stringify([row.assemblyId, row.componentId]))));
-    out.observations = observations.map(row => {
-      const {assemblyId, componentId, status, host, profile, repository, evidence, observedAt, source} = row;
-      const assembly = catalog.assemblies?.find(item => item.id === assemblyId);
-      requireRecord(repository === catalog.repository && row.headSha === headSha &&
-        assembly?.componentIds.includes(componentId) && assembly.host === host && assembly.profile === profile &&
-        ['loaded','failed','unloaded'].includes(status) && relativeFile(evidence) &&
-        (source === undefined || source === 'local-cordis') &&
-        typeof observedAt === 'string' && new Date(observedAt).toISOString() === observedAt);
-      return {repository, headSha, assemblyId, host, profile, componentId, status, evidence, observedAt,
-        ...(source ? {source} : {})};
-    });
-  }
-  if (scan !== undefined) {
-    const {sourceCount, testCount, truncated, components, assemblies} = scan;
-    requireRecord([sourceCount,testCount].every(n => Number.isSafeInteger(n) && n >= 0) &&
-      typeof truncated === 'boolean' && Array.isArray(components) && Array.isArray(assemblies));
-    out.scan = {sourceCount, testCount, truncated,
-      components: components.map(({id: key, path, provides, consumes}) => {
-        requireRecord(id(key) && relativeFile(path) && ids(provides) && ids(consumes));
-        return {id:key, path, provides, consumes};
-      }),
-      assemblies: assemblies.map(({path, plugins}) => {
-        requireRecord(relativeFile(path) && Array.isArray(plugins) && plugins.every(relativeFile));
-        return {path, plugins};
-      })};
-    for (const [kind, count] of [['sources',sourceCount],['tests',testCount]]) {
-      if (scan[kind] === undefined) continue;
-      const files = scan[kind];
-      requireRecord(Array.isArray(files) && files.length === count && unique(files) && files.every(relativeFile));
-      out.scan[kind] = files;
-    }
-    if (scan.testSelectors !== undefined) {
-      const {files,truncated} = scan.testSelectors;
-      const tracked = new Set(out.scan.tests);
-      const cases = new Map(catalog.cases.map(c => [c.id,c.file]));
-      requireRecord(Array.isArray(out.scan.tests) && typeof truncated === 'boolean' &&
-        Array.isArray(files) && files.length <= 2048 && unique(files.map(row => row.file)));
-      let total = 0;
-      out.scan.testSelectors = {truncated,files:files.map(({file,count,matched,ambiguous,selectorDigest,dynamicDigest}) => {
-        requireRecord(tracked.has(file) && Number.isSafeInteger(count) && count >= 0 &&
-          ids(matched) && ids(ambiguous) && matched.length + ambiguous.length <= count &&
-          (selectorDigest === undefined || digest(selectorDigest)) &&
-          (dynamicDigest === undefined || digest(dynamicDigest)));
-        const all = [...matched,...ambiguous];
-        total += count;
-        requireRecord(Number.isSafeInteger(total) && unique(all) && all.every(id => cases.get(id) === file));
-        return {file,count,matched,ambiguous,...(selectorDigest ? {selectorDigest} : {}),...(dynamicDigest && {dynamicDigest})};
-      })};
-    }
-  }
-  return out;
-}
-
-export function ciOrigin(value) {
-  const {trigger,shards} = value ?? {};
-  requireRecord(['pull_request','approved_retest','merge_group'].includes(trigger) &&
-    Number.isSafeInteger(shards) && shards >= 1 && shards <= 64);
-  return {trigger,shards,...(value.delivery !== undefined && {delivery:deliveryOrigin(value.delivery,trigger)})};
-}
-
-// The packed adapter supports a single cross-page contract. Validate its
-// provenance again on import, even when the original artifacts are not here.
-function packedSource(data,cases,files,seen) {
-  const {repository,headSha,caseId,localRunId,localDigest,localStartedAt,packedRunId,packedDigest,
-    packedStartedAt,packedFinishedAt,packageDigest} = data.packed;
-  const item = cases.get(caseId);
-  const validTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) &&
-    new Date(value).toISOString() === value;
-  requireRecord(data.mode === 'project-report' && !data.dirty && !data.checkoutChanged && data.ci === undefined &&
-    repository === 'wug7077-boop/dsh-tunnel-view' && repository === data.catalog.repository &&
-    headSha === data.headSha && headSha === data.catalog.sourceSha &&
-    caseId === 'preset.late-update.packed' && item?.level === 'L2' &&
-    item.file === 'e2e/specs/03-environment-presets.spec.mjs' &&
-    item.name === '另一页先保存时，旧修订返回 409 并保留浏览器草稿 @packed @cross-page' &&
-    item.behaviorIds.length === 1 && item.behaviorIds[0] === 'preset.late-update' &&
-    data.catalog.adapter === 'node' && /^v\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(data.node) &&
-    data.runtime === 'Node.js ' + data.node &&
-    id(localRunId) && id(packedRunId) && /^\d{8}T\d{6}Z-packed$/.test(packedRunId) &&
-    unique([localRunId,packedRunId,data.runId]) &&
-    [localDigest,packedDigest,packageDigest].every(v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v)) &&
-    [localStartedAt,packedStartedAt,packedFinishedAt].every(validTime) &&
-    packedStartedAt < packedFinishedAt && packedFinishedAt <= data.startedAt && localStartedAt <= data.startedAt);
-  // normalizeSnapshot already rejected duplicate IDs and results from the
-  // wrong file. Missing local cases and incomplete children still disqualify
-  // the entire composite, even if the browser case itself passed.
-  requireRecord(cases.size > 1 && seen.size === cases.size &&
-    [...cases.values()].every(c => c.id === caseId ||
-      ((c.level === 'L0' || c.level === 'L1') && /^tests?\/(?:[\w-]+\/)*[\w.-]+\.test\.[cm]?js$/.test(c.file))) &&
-    files.every(row => row.success && row.results.length && row.results.every(result => result.status === 'pass')));
-  return {repository,headSha,caseId,localRunId,localDigest,localStartedAt,packedRunId,packedDigest,
-    packedStartedAt,packedFinishedAt,packageDigest};
-}
-
-export function reportCatalog(input, extensions = validateCatalog(input,{importOnly:true}).extensions) {
-  const {repository, sourceSha} = input;
-  return {
-    schemaVersion: 1, repository, sourceSha, ...extensions,
-    ...(input.adapter ? {adapter: input.adapter} : {}),
-    components: input.components.map(componentRecord),
-    behaviors: input.behaviors.map(({id, title, defect, version, feature, expect, variant, componentIds, interfaces}) =>
-      ({id, ...(title ? {title} : {}), ...(defect ? {defect} : {}), version, feature, expect, variant, componentIds, interfaces})),
-    cases: input.cases.map(({id, name, level, file, behaviorIds}) => ({id, name, level, file, behaviorIds})),
-  };
-}
-
-// Project only fields needed by the reader. Never serve raw runner output or local paths.
 export function normalizeSnapshot(data) {
-  const {headSha, runId, startedAt, dirty, checkoutChanged, catalogDigest, node, runtime} = data;
-  requireRecord(data.schemaVersion === 1 && ['local-diagnostic','project-report'].includes(data.mode) && sha(headSha) && id(runId) &&
-    typeof startedAt === 'string' && new Date(startedAt).toISOString() === startedAt &&
-    typeof dirty === 'boolean' && typeof checkoutChanged === 'boolean' && (typeof node === 'string' || (data.mode === 'project-report' && node === undefined && runtime !== undefined)) &&
-    (runtime === undefined || (typeof runtime === 'string' && runtime.length > 0 && runtime.length <= 180)) &&
-    typeof catalogDigest === 'string' && /^[\da-f]{64}$/.test(catalogDigest) && Array.isArray(data.files));
-  const {cases, extensions} = validateCatalog(data.catalog, {importOnly: data.mode === 'project-report'});
-  const {repository} = data.catalog;
-  const catalog = reportCatalog(data.catalog,extensions);
-  const knownFiles = Map.groupBy(catalog.cases, item => item.file);
-  const seen = new Set();
-  requireRecord(unique(data.files.map(row => row.file)));
-  const files = data.files.map(({file, success, wholeFile, enumerated, results}) => {
-    requireRecord(knownFiles.has(file) && typeof success === 'boolean' && Array.isArray(results));
-    // Legacy and selector-only receipts provide no evidence of a full-file run.
-    // Unique, same-file IDs below make this count an exact check of the registered set.
-    requireRecord(wholeFile === undefined || (typeof wholeFile === 'boolean' &&
-      (!wholeFile || results.length === knownFiles.get(file).length)));
-    requireRecord(enumerated === undefined || (wholeFile && Number.isSafeInteger(enumerated) &&
-      enumerated >= results.filter(r => r.status !== 'unobserved').length));
-    return {file, success, ...(enumerated === undefined ? {} : {enumerated}), ...(wholeFile === undefined ? {} : {wholeFile}), results: results.map(({id, status, line, durationMs, children}) => {
-      requireRecord(cases.get(id)?.file === file && !seen.has(id) && states.includes(status));
-      seen.add(id);
-      const result = {id, status};
-      if (line != null) {
-        requireRecord(Number.isSafeInteger(line) && line > 0);
-        result.line = line;
-      }
-      if (durationMs != null) {
-        requireRecord(Number.isFinite(durationMs) && durationMs >= 0);
-        result.durationMs = durationMs;
-      }
-      if (children) {
-        result.children = children.map(({name, status}) => {
-          requireRecord(typeof name === 'string' && states.includes(status));
-          return {name, status};
-        });
-      }
-      if (result.status === 'pass' && result.children?.some(child => child.status !== 'pass')) {
-        result.status = 'incomplete';
-      }
-      return result;
-    })};
-  });
-  const ci = data.ci === undefined ? undefined : ciOrigin(data.ci);
-  if (ci) {
-    if (ci.delivery) requireRecord(ci.delivery.repository === repository && ci.delivery.testedSha === headSha);
-    requireRecord(data.mode === 'project-report' && !dirty && !checkoutChanged && runtime?.trim() &&
-      ci.shards <= knownFiles.size && files.length === knownFiles.size && seen.size === cases.size);
-  }
-  const architecture = architectureOf(data.architecture, repository, headSha);
-  const known = new Set([...catalog.components, ...(architecture?.nodes ?? [])].map(item => item.id));
-  const dependencies = dependencyList(data.dependencies ?? data.catalog.dependencies ?? [],
-    data.mode === 'project-report' ? known : null);
-  const unresolvedDependencies = dependencyList(data.unresolvedDependencies ?? [], known);
-  return {schemaVersion: 1, mode: data.mode, runId, headSha, startedAt, node, dirty, checkoutChanged, dependencies,
-    ...(unresolvedDependencies.length ? {unresolvedDependencies} : {}),
-    ...(data.governance === undefined ? {} : {governance: governanceOf(data.governance, catalog, headSha)}),
-    ...(ci ? {ci} : {}),
-    ...(data.round === undefined ? {} : {round:normalizeRound(data.round,data)}),
-    ...(data.packed === undefined ? {} : {packed:packedSource(data,cases,files,seen)}),
-    catalogDigest, catalog, files, architecture, ...(runtime ? {runtime} : {}),
-    observation: data.observation ? normalizeObservation(data.observation, repository) : null};
+  return normalizeReport(data, {verifyPacked: evidenceAdapter()?.verifyPacked});
 }
 
 export function normalizeExperiment(data) {

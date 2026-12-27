@@ -6,7 +6,7 @@ import {dirname, join} from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 
-const script = fileURLToPath(new URL('../packages/quality-cli/tunnel-sample.mjs', import.meta.url));
+const script = fileURLToPath(new URL('../examples/quality/tunnel/tunnel-sample.mjs', import.meta.url));
 const sample = (...args) => JSON.parse(execFileSync(process.execPath, [script, ...args], {stdio:['ignore','pipe','pipe']}));
 const driver = 'dsh-tunnel-device-driver-opcua';
 const provider = 'dsh-tunnel-data-sources';
@@ -84,7 +84,7 @@ test('指定隧道检出后按同一提交定位新版源码、包版本和接�
 });
 
 test('隧道旧修订冲突仅按已核验的实包断言版本登记，标题相同或工作区未提交均不能代替', async () => {
-  const {packedCase} = await import('../packages/quality-cli/tunnel-packed.mjs');
+  const {packedCase} = await import('../examples/quality/tunnel/tunnel-packed.mjs');
   const file = 'e2e/specs/03-environment-presets.spec.mjs';
   const reviewed = packedCase('2e93d6c7b17e27d842785c7fa794d0af844f6bd0');
   assert.deepEqual(reviewed, {id:'preset.late-update.packed',behaviorIds:['preset.late-update'],level:'L2',file,
@@ -95,7 +95,7 @@ test('隧道旧修订冲突仅按已核验的实包断言版本登记，标题�
 });
 
 test('实包回执只合成同一干净检出、独立指定的两轮完整证据，拒绝伪造来源和用例', async () => {
-  const {packedCase, combineTunnel} = await import('../packages/quality-cli/tunnel-packed.mjs');
+  const {packedCase, combineTunnel} = await import('../examples/quality/tunnel/tunnel-packed.mjs');
   const {createHash} = await import('node:crypto');
   const hash = bytes => createHash('sha256').update(bytes).digest('hex');
   const bytes = data => Buffer.from(JSON.stringify(data));
@@ -132,6 +132,19 @@ test('实包回执只合成同一干净检出、独立指定的两轮完整证�
       packedBytes:bytes(copy.packed),testBytes:bytes(copy.tests),localRun:local.runId,packedRun:packed.runId});
   };
   const result=merge();
+  const {normalizeSnapshot} = await import('@quality-center/workbench/records');
+  const {withEvidenceAdapter} = await import('@quality-center/workbench/evidence');
+  const {tunnelEvidence} = await import('../examples/quality/tunnel/evidence.mjs');
+  assert.throws(() => normalizeSnapshot(result));
+  await withEvidenceAdapter(tunnelEvidence, async () => {
+    assert.deepEqual(normalizeSnapshot(result), result);
+    const changed = structuredClone(result);
+    changed.catalog.cases.at(-1).name = 'changed';
+    assert.throws(() => normalizeSnapshot(changed));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(normalizeSnapshot(result), result);
+  });
+  assert.throws(() => normalizeSnapshot(result));
   assert.notEqual(result.runId,local.runId);
   const fromMain = merge(({local})=>{local.round={kind:'mainline',branch:'trunk',observedAt:local.startedAt};});
   assert.equal(fromMain.round.kind,'experiment');
@@ -162,7 +175,7 @@ test('实包回执只合成同一干净检出、独立指定的两轮完整证�
 });
 
 test('隧道只按已核对的测试文件补登记兼容、依赖恢复与多路反馈缺陷，不能用同名文件代替',async()=>{
-  const {registerOpcuaProtection}=await import('../packages/quality-cli/tunnel-protection.mjs');
+  const {registerOpcuaProtection}=await import('../examples/quality/tunnel/tunnel-protection.mjs');
   const runtime='test/device-runtime-opcua.test.js', feedback='test/device-runtime-opcua-control.test.js';
   const files=new Map([[runtime,'1b2f7e13b176bd79b7b4e799468c7d968133fa7f'],[feedback,'1e650b1e6d340d77db5576bca094c95f660f4b88']]);
   const original=sample();

@@ -1,6 +1,6 @@
 // Read-only UI components for the unified mainline/developing/local-mainline/history
 // workflow, daily triage drill-down, candidate diff, post-merge verification, and context links.
-import {badge,button,empty,esc,runLabel,select,short,stat,table,toolbar,when} from './portfolio.js';
+import {localLink,badge,button,empty,esc,runLabel,select,short,stat,table,toolbar,when} from './portfolio.js';
 import {sameRepository,repositoryEntry,roundKind,roundLabels} from './projection.js';
 import {
   candidateStateLabels,
@@ -37,20 +37,20 @@ export function contextLinks({repository, issue, runId, pr, deliveryWorkflowId, 
   let linkedOrchestration = false;
   let linkedDeliveries = false;
   if (!offline && validRepo) {
-    if (issue && links.issues === '/xieshu/projects/issues') {
+    if (issue && localLink(links.issues)) {
       const q = new URLSearchParams({repo: repository, issue: String(issue)});
       parts.push('<a class="chip" href="' + esc(links.issues + '?' + q) + '">工单 #' + esc(issue) + ' ↗</a>');
     }
-    if (runId && safeRunId(runId) && links.orchestration === '/xieshu/orchestration/') {
+    if (runId && safeRunId(runId) && localLink(links.orchestration)) {
       const q = new URLSearchParams({repo: repository});
       parts.push('<a class="chip" href="' + esc(links.orchestration + '?' + q + '#run=' + encodeURIComponent(runId)) + '">编排看板 ↗</a>');
       linkedOrchestration = true;
     }
-    if (safeRunId(runId) && links.approvals === '/xieshu/projects/approvals') {
+    if (safeRunId(runId) && localLink(links.approvals)) {
       const q = new URLSearchParams({repo: repository});
       parts.push('<a class="chip" href="' + esc(links.approvals + '?' + q) + '">交付审批 ↗</a>');
     }
-    if ((safeRunId(runId) || safeRunId(deliveryWorkflowId)) && links.deliveries === '/xieshu/experiments/deliveries') {
+    if ((safeRunId(runId) || safeRunId(deliveryWorkflowId)) && localLink(links.deliveries)) {
       // Live delivery rows expose the kernel run ID as workflowId. Archived rows may only carry a workflow ID.
       const delivery = safeRunId(runId) ? runId : deliveryWorkflowId;
       const q = new URLSearchParams({repo: repository, ...(delivery ? {delivery} : {})});

@@ -1,4 +1,7 @@
-import {atomicFile} from '@xieshu-v2/quality-runtime/files';
+import {parseDocument, validateReport} from '@quality-center/contract';
+import {evidenceAdapter} from '@quality-center/workbench/evidence';
+import {defaultCenter} from './paths.mjs';
+import {atomicFile} from '@quality-center/runtime/files';
 import { architecture } from './checkout.mjs';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile } from 'node:fs/promises';
@@ -6,17 +9,20 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { evaluateProtection } from './protection-policy.mjs';
 import { assessmentKey, bindAssessment, bindRuleLinks, ruleLinksKey, businessBaselineFile, normalizeBusinessBaseline, normalizeVerification, normalizeExperiment,
-  normalizeShadow, normalizeSnapshot, readQualityRecords } from '@xieshu-v2/quality-center/records';
-import {renderOffline} from '@xieshu-v2/quality-center/offline';
-import { archiveMessage, bindDelivery, deliveryKey, qualityRecordFile, recordLimits, withRecordWriter } from '@xieshu-v2/quality-center/records';
-import { readDependencies } from './dependencies.mjs';
+  normalizeShadow, normalizeSnapshot, readQualityRecords } from '@quality-center/workbench/records';
+import {renderOffline} from '@quality-center/workbench/offline';
+import { archiveMessage, bindDelivery, deliveryKey, qualityRecordFile, recordLimits, withRecordWriter } from '@quality-center/workbench/records';
+import { readDependencies, mergeDependencies } from './dependencies.mjs';
 
 const read = async file => JSON.parse(await readFile(file, 'utf8'));
 const hash = text => createHash('sha256').update(text).digest('hex');
 
 export async function importRecords(values, log = console.log, monitor) {
-  const directory = path.resolve(values.directory ?? '.xieshu/reports/engineering-quality/center');
+  const directory = path.resolve(values.directory ?? defaultCenter());
   const pin = values['delivery-digest'];
+  if (values.catalog !== undefined && (!values.catalog.trim() || !values.report)) {
+    throw new Error('--catalog 需要和 --report 一起使用');
+  }
   if (pin !== undefined && (!values.report || values.root || values.interfaces || !/^[a-f0-9]{64}$/.test(pin))) {
     throw new Error('请单独提供原始 CI 报告与独立核对的 SHA-256 摘要');
   }
@@ -67,20 +73,20 @@ export async function importRecords(values, log = console.log, monitor) {
   }
 
   const baseline = values.business ? normalizeBusinessBaseline(await read(values.business)) : null;
-  await mkdir(directory, {recursive: true});
   if (values.report) {
     const bytes = await readFile(values.report);
     if (pin !== undefined && hash(bytes) !== pin) throw new Error('交付证据摘要不匹配');
-    const receipt = normalizeSnapshot(JSON.parse(bytes));
+    const input = parseDocument(bytes, '报告');
+    const receipt = values.catalog === undefined ? normalizeSnapshot(input) :
+      validateReport(input, {catalogBytes:await readFile(values.catalog), verifyPacked:evidenceAdapter()?.verifyPacked});
     const {repository} = receipt.catalog;
     if (baseline && baseline.repository !== repository) throw new Error('业务基线与项目报告仓库不符');
     if (values.interfaces) receipt.observation = await read(values.interfaces);
     if (values.root) {
       const dependencies = readDependencies(values.root, repository, receipt.headSha);
-      receipt.dependencies = [...dependencies, ...receipt.dependencies.filter(row => row.ecosystem && row.ecosystem !== 'npm')];
-      if (repository === 'wug7077-boop/xieshu-v2') {
-        receipt.architecture = architecture(values.root, repository, receipt.headSha);
-      }
+      const declared = [...receipt.dependencies, ...(receipt.unresolvedDependencies ?? [])];
+      Object.assign(receipt, mergeDependencies(dependencies, declared, 'node'));
+      receipt.architecture ??= architecture(values.root, repository, receipt.headSha, receipt.catalog.components);
     }
     const normalized = normalizeSnapshot(receipt);
     const binding = pin !== undefined ? bindDelivery(normalized,pin) : null;
@@ -108,6 +114,7 @@ export async function importRecords(values, log = console.log, monitor) {
     const record = normalizeExperiment(await read(values.experiment));
     store(record, JSON.stringify(record));
   }
+  await mkdir(directory, {recursive: true});
   if (pending.length) {
     await withRecordWriter(directory,publish);
     for (const item of pending) log(item.mode,item.existing ?? item.file);
@@ -127,9 +134,10 @@ export async function importRecords(values, log = console.log, monitor) {
 }
 
 if (import.meta.main) {
-  const {values} = parseArgs({options: {
-    'delivery-digest': {type:'string'}, links: {type:'string'}, report: {type: 'string'}, business: {type: 'string'}, assessment: {type: 'string'}, interfaces: {type: 'string'}, root: {type: 'string'},
+  const {values,tokens} = parseArgs({tokens:true, options: {
+    catalog: {type:'string'}, 'delivery-digest': {type:'string'}, links: {type:'string'}, report: {type: 'string'}, business: {type: 'string'}, assessment: {type: 'string'}, interfaces: {type: 'string'}, root: {type: 'string'},
     verification: {type:'string'}, experiment: {type: 'string'}, shadow: {type: 'string'}, offline: {type: 'boolean'}, directory: {type: 'string'},
   }});
+  if (new Set(tokens.map(t=>t.name)).size !== tokens.length) throw new Error('导入选项不能重复');
   await importRecords(values);
 }

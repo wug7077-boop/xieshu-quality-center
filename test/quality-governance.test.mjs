@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {auditProject} from '@xieshu-v2/quality-center/governance';
-import {normalizeSnapshot} from '@xieshu-v2/quality-center/records';
+import {auditProject} from '@quality-center/workbench/governance';
+import {normalizeSnapshot} from '@quality-center/workbench/records';
 
 function sample() {
   const catalog = JSON.parse(readFileSync(new URL('../examples/quality/python/quality.json', import.meta.url)));
@@ -44,6 +44,46 @@ test('项目报告保留可追溯的接口与装配，隔离扩展私有字段�
   }
 });
 
+test('验收夹具按服务、文件、组件和 Git 对象单独核对，保留正式提供方和其它告警', () => {
+  const data = sample();
+  const file = 'scripts/fixtures/sample.mjs', blob = 'c'.repeat(40);
+  data.catalog.components[1].paths.push('scripts');
+  data.architecture = {repository:data.catalog.repository,headSha:data.headSha,
+    nodes:[{id:'alarms',title:'告警',paths:[{path:file,blob}]}],edges:[]};
+  data.governance = {scan:{sourceCount:1,sources:[file],testCount:0,tests:[],truncated:false,assemblies:[],
+    components:[{id:'acceptance',path:file,provides:['read','write'],consumes:['clock']}]}};
+  const old = normalizeSnapshot(data);
+  const finding = (row,id,previous) => auditProject(normalizeSnapshot(row),previous).findings.find(f=>f.id===id);
+  const id = 'provide.alarms.read';
+  assert.equal(finding(data,id).state,'new');
+  const fixture = {componentId:'alarms',file,blob};
+  data.catalog.contracts[0].fixtureProviders = [fixture];
+  const checked = normalizeSnapshot(data);
+  assert.deepEqual(checked.catalog.contracts[0],data.catalog.contracts[0]);
+  assert.equal(finding(data,id,old).state,'resolved');
+  assert.equal(finding(data,'provide.alarms.write').state,'new');
+  assert.equal(finding(data,'consume.alarms.clock').state,'new');
+  assert.ok(finding(data,'coverage.read.decoder'));
+  for (const change of [
+    row => row.architecture.nodes[0].paths[0].blob='d'.repeat(40),
+    row => row.architecture=null,
+    row => row.dirty=true,
+    row => row.checkoutChanged=true,
+    row => row.governance.scan.truncated=true,
+    row => row.governance.scan.components.push({id:'another',path:'scripts/other.mjs',provides:['read'],consumes:[]}),
+  ]) {
+    const row = structuredClone(data);
+    change(row);
+    assert.ok(finding(row,id),String(change));
+  }
+  for (const invalid of [[fixture,fixture],[{...fixture,componentId:'decoder'}],[{...fixture,componentId:'absent'}],
+    [{...fixture,file:'other.mjs'}],[{...fixture,file:'../other.mjs'}],[{...fixture,blob:'bad'}]]) {
+    const row = structuredClone(data);
+    row.catalog.contracts[0].fixtureProviders=invalid;
+    assert.throws(()=>normalizeSnapshot(row));
+  }
+});
+
 test('装配的运行证据须绑定同仓提交、宿主、组合和成员，配置记录不能替代运行证据', async () => {
   const data = sample();
   const observation = {repository:data.catalog.repository, headSha:data.headSha, assemblyId:'demo', host:'Cordis',
@@ -58,7 +98,7 @@ test('装配的运行证据须绑定同仓提交、宿主、组合和成员，�
   }
   assert.throws(() => normalizeSnapshot({...data, governance:{observations:[observation,observation]}}));
   assert.throws(() => normalizeSnapshot({...data, governance:{tracked:[{path:'../secret',blob:data.headSha}]}}));
-  const {auditProject} = await import('@xieshu-v2/quality-center/governance');
+  const {auditProject} = await import('@quality-center/workbench/governance');
   const [{configured, members}] = auditProject(snapshot).assemblies;
   assert.equal(configured, true);
   assert.deepEqual(members.map(row => row.status), ['loaded','unknown']);
@@ -67,7 +107,7 @@ test('装配的运行证据须绑定同仓提交、宿主、组合和成员，�
 });
 
 test('十大分类巡检区分漏登记、必需服务缺失、版本差异与待取证，复查后关闭对应项', async () => {
-  const {auditProject} = await import('@xieshu-v2/quality-center/governance');
+  const {auditProject} = await import('@quality-center/workbench/governance');
   const data = sample();
   data.catalog.behaviors[0].interfaces = ['read'];
   data.catalog.contracts.push({id:'store', consumers:[{componentId:'decoder'}]});
@@ -104,7 +144,7 @@ test('十大分类巡检区分漏登记、必需服务缺失、版本差异与�
 });
 
 test('每仓只取最新快照，跨项目影响按显式共享标识连接并去重下游用例', async () => {
-  const {portfolioOverview} = await import('@xieshu-v2/quality-center/governance');
+  const {portfolioOverview} = await import('@quality-center/workbench/governance');
   const a = sample(), b = sample(), c = sample();
   b.catalog.repository = 'local/display';
   b.catalog.contracts[0] = {id:'api',sharedKey:'sample/temperature/read',external:true, consumers:[{componentId:'decoder'}]};
@@ -125,7 +165,7 @@ test('每仓只取最新快照，跨项目影响按显式共享标识连接并�
 });
 
 test('按组合核对必需提供方，未登记插件、无关行为和其他组件的恢复例不能填补缺口', async () => {
-  const {auditProject} = await import('@xieshu-v2/quality-center/governance');
+  const {auditProject} = await import('@quality-center/workbench/governance');
   const data = sample();
   data.catalog.components[1].type = 'driver';
   data.catalog.quality.templates.push('driver');
@@ -148,7 +188,7 @@ test('按组合核对必需提供方，未登记插件、无关行为和其他�
 });
 
 test('静态盘点显示未归属的源码和测试文件，历史报告缺少盘点时不推断已修复', async () => {
-  const {auditProject} = await import('@xieshu-v2/quality-center/governance');
+  const {auditProject} = await import('@quality-center/workbench/governance');
   const data = sample();
   data.governance = {scan:{sourceCount:3,testCount:2,truncated:false,assemblies:[],components:[],
     sources:['decoder.py','alarms.py','extra.py'],tests:['tests/test_temperature.py','tests/test_extra.py']}};
@@ -163,7 +203,7 @@ test('静态盘点显示未归属的源码和测试文件，历史报告缺少�
 });
 
 test('未标明使用方的包和已登记但没有配置来源的插件仍需复核', async () => {
-  const {auditProject} = await import('@xieshu-v2/quality-center/governance');
+  const {auditProject} = await import('@quality-center/workbench/governance');
   const data = sample();
   data.catalog.components[1].type = 'plugin';
   data.catalog.assemblies[0].componentIds = ['decoder'];
