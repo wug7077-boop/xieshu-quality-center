@@ -13,7 +13,7 @@ const catalog = {...JSON.parse(readFileSync(new URL('../examples/quality/python/
 const date = day => '2026-12-' + String(day).padStart(2,'0') + 'T00:00:00.000Z';
 const sha = 'a'.repeat(40);
 
-function setup(t) {
+function setup(t,manifest=catalog) {
   const dir = mkdtempSync(join(tmpdir(),'quality-rounds-cli-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   function invoke(args,exit=0) {
@@ -25,15 +25,29 @@ function setup(t) {
     const file = join(dir,runId+'.json');
     const round = kind === 'mainline' ? {kind,branch:'trunk',observedAt:date(day)} :
       kind === 'legacy' ? undefined : {kind,branch:'topic'};
-    writeFileSync(file,JSON.stringify({schemaVersion:1,mode:'project-report',catalog,
+    writeFileSync(file,JSON.stringify({schemaVersion:1,mode:'project-report',catalog:manifest,
       headSha,runId,round,startedAt:date(day),dirty:false,checkoutChanged:false,
-      catalogDigest:'c'.repeat(64),runtime:'Python',files:[{file:catalog.cases[0].file,
-        success:true,results:catalog.cases.map(({id})=>({id,status:'pass'}))}]}));
+      catalogDigest:'c'.repeat(64),runtime:'Python',files:[{file:manifest.cases[0].file,
+        success:true,results:manifest.cases.map(({id})=>({id,status:'pass'}))}]}));
     return file;
   }
   const point = (headSha,day) => writeMainline(dir,{repository,status:'verified',headSha,branch:'trunk',observedAt:date(day)});
   return {invoke,add,point};
 }
+
+test('仅按契约导入的项目无需历史和可选源码扫描，连续主线仍可按登记 ID 检测变化',async t=>{
+  const {invoke,add,point}=setup(t,{...catalog,components:catalog.components.map(c=>({...c,responsibility:c.title}))});
+  const first=add('mainline','first',1);
+  await point(sha,2);
+  assert.equal(invoke(['patrol','--report',first]).patrol.status,'initial');
+  const second=add('mainline','second',3,'b'.repeat(40));
+  await point('b'.repeat(40),4);
+  const {patrol,audit}=invoke(['overview']).projects[0];
+  assert.equal(patrol.status,'steady');
+  assert.equal(patrol.caseChanges.fromSha,sha);
+  assert.ok(audit.scope.warnings.some(w=>w.includes('清单缺失')));
+  assert.deepEqual(invoke(['patrol','--report',second]).patrol.caseChanges,patrol.caseChanges);
+});
 
 test('CLI 总览默认对齐远端分支和提交，混合轮次及远端移位不能把旧绿灯当作主线回执',async t=>{
   const {invoke,add,point} = setup(t);

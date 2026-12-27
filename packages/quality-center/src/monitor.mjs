@@ -15,16 +15,27 @@ function check(valid) {
   if (!valid) throw new Error('巡检摘要无效');
 }
 
-function project({repository,status,previousStatus,access,action,headSha,passed,total,findings,baseline}) {
+function changes(value,headSha,total) {
+  // Older summaries have no field. null means this is the first observation.
+  if (value===undefined || value===null) return value;
+  const {fromSha,added,removed,reassigned,regressions}=value;
+  check(headSha && typeof fromSha==='string' && /^[0-9a-f]{40}$/.test(fromSha) && fromSha!==headSha);
+  check([added,removed,reassigned,regressions].every(count) && added+Math.max(reassigned,regressions)<=total);
+  return {fromSha,added,removed,reassigned,regressions};
+}
+
+function project({repository,status,previousStatus,access,action,headSha,runId,passed,total,findings,baseline,caseChanges}) {
   check(repositoryId(repository) && repository.length<=256 && statuses.includes(status));
   check(previousStatus===undefined || statuses.includes(previousStatus));
   check(['observe-only','configured','none'].includes(access));
   check(action===undefined || ['collected','reused','checked'].includes(action));
   check(headSha===undefined || (typeof headSha==='string' && /^[0-9a-f]{40}$/.test(headSha)));
+  check(runId===undefined || (typeof runId==='string' && /^[\w][\w.-]{0,127}$/.test(runId)));
   check(passed===undefined && total===undefined || count(passed) && count(total) && passed<=total);
   check(findings===undefined || count(findings));
   check(baseline===undefined || typeof baseline==='boolean');
-  return {repository,status,previousStatus,access,action,headSha,passed,total,findings,baseline};
+  return {repository,status,previousStatus,access,action,headSha,runId,passed,total,findings,baseline,
+    caseChanges:changes(caseChanges,headSha,total)};
 }
 
 function summary({finishedAt,ready,total,failed,changed,mode,managed}) {
@@ -74,7 +85,8 @@ export async function saveMonitor(directory,{projects,mode,managed,interval},bef
   if (old?.invalid) throw new Error('巡检摘要损坏，请先归档 .quality-monitor 后重试');
   const previous=new Map((old?.attempt?.projects ?? old?.projects)?.map(row=>[row.repository,row.status]));
   const rows=projects.map(p=>project({...p,previousStatus:previous.get(p.repository),
-    baseline:p.business && Boolean(p.business.baseline)}));
+    runId:p.runId?.length<=128 ? p.runId : undefined,
+    baseline:p.business && Boolean(p.business.baseline),caseChanges:p.patrol?.caseChanges}));
   const now=new Date().toISOString();
   const totals={mode,managed,total:rows.length,ready:rows.filter(p=>p.status==='ready').length,
     failed:rows.filter(p=>p.status==='failed' || interrupted(p)).length,

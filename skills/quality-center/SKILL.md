@@ -27,23 +27,23 @@ disable-model-invocation: true
 
 ## 采集与影响分析
 
-默认在总览查看远程主线。用 `quality-center mainline --root "$PROJECT" --directory "$CENTER"` 明确核对远程默认分支和完整提交。普通采集归入开发，`--round mainline` 要求干净检出且采集前后核对一致。发布后再次核对。缺证时说明原因和核对时间。查询开发、PR、试验或旧报告用 `overview --kind development|pr|experiment|legacy`。详见[轮次规则](../../docs/how-to/quality-onboarding.md#轮次接入规则)。
+日常只监测远程默认分支的最新提交。用 `quality-center sync --config FILE --directory "$CENTER"` 核对远端。主线采集要求干净检出且采集前后核对一致。首次无历史、没有业务基线也可就绪。自动与同仓同分支上一个已采集的不同提交核对用例增删、改绑和失去通过证据的数量，同提交重跑不改变参照。缺证时说明原因和核对时间。按需从「历史记录」或 `overview --kind development|pr|experiment|legacy` 查询其他类别。详见[轮次规则](../../docs/how-to/quality-onboarding.md#轮次接入规则)。
 
-只在可信检出中按任务授权执行测试。了解测试初始化、数据库和外部服务副作用，沿用项目约定的隔离环境。报告写在仓库外或忽略目录，保留各轮独立文件。示例中的变量指向本轮、上轮及本机快照目录。
+只在可信检出中按任务授权执行测试。了解测试初始化、数据库和外部服务副作用，沿用项目约定的隔离环境。报告写在仓库外或忽略目录。单独采集已核对的主线时，变量分别指向当前报告、新规划文件和本机快照目录。
 
 ```sh
-quality-center collect --output "$RUN"
-quality-center plan --report "$RUN" --previous "$PREVIOUS" --output "$PLAN"
-quality-center patrol --report "$RUN" --previous "$PREVIOUS"
-quality-center impact --report "$RUN" --previous "$PREVIOUS"
+quality-center collect --round mainline --directory "$CENTER" --output "$RUN"
+quality-center plan --report "$RUN" --directory "$CENTER" --output "$PLAN"
+quality-center patrol --report "$RUN" --directory "$CENTER"
+quality-center impact --report "$RUN" --directory "$CENTER"
 quality-center publish --catalog .quality-center/project.json --report "$RUN" --directory "$CENTER" --offline
 ```
 
 `PLAN` 指向新文件。按规划中的场景、测试文件、源码和依赖逐项核实。在项目内用 discover 定位未登记测试，勿上传这些测试名称。混合清单中 L2/L3 需要外部运行器回执，本地分片仅接受 L0/L1。
 
-可用 `--observations FILE` 附上同仓同提交的装配观测。配置文件和模拟测试都不能证明目标环境已启用。用 `quality-center overview --directory "$CENTER"` 查看各仓主线巡检、缺证项目及共享接口。首次运行省略 `--previous`。可用 `--contract ID`、`--component ID` 或 `--dependency pypi/ujson` 追踪使用方。publish 只导入本地快照。doctor 或 collect 返回 1 时核对具体缺口和有效报告，返回 2 时处理输入或环境错误。报告注明实际提交、运行号、通过数、缺口和建议复测范围。项目自报、独立基线、历史回放、正式交付检查各自取证，不能用本轮报告更新独立保护标准。
+可用 `--observations FILE` 附上同仓同提交的装配观测。配置文件和模拟测试都不能证明目标环境已启用。用 `quality-center overview --directory "$CENTER"` 查看各仓主线巡检、缺证项目及共享接口。离线复查指定原件时才使用 `--previous`。可用 `--contract ID`、`--component ID` 或 `--dependency pypi/ujson` 追踪使用方。publish 只导入本地快照。doctor 或 collect 返回 1 时核对具体缺口和有效报告，返回 2 时处理输入或环境错误。报告注明实际提交、运行号、通过数、缺口和建议复测范围。项目自报、独立基线、历史回放、正式交付检查各自取证，不能用本轮报告更新独立保护标准。
 
-用 `quality-center enroll --catalog "$BASE" --output "$DRAFT"` 生成本地草案，核对测试断言和已有行为。负责人确认关联后，用 `--review "$DRAFT"` 生成新的清单文件。项目已维护精确规则时可改用 `--rules "$RULES"` 从基础清单重建。不要上传草案，也不要根据文件或标题猜测关键预期。巡检退出 1 时区分首次、证据不足和新增风险，保留原报告。无新增风险仍要查看已知缺口。
+用 `quality-center enroll --catalog "$BASE" --output "$DRAFT"` 生成本地草案，核对测试断言和已有行为。负责人确认关联后，用 `--review "$DRAFT"` 生成新的清单文件。项目已维护精确规则时可改用 `--rules "$RULES"` 从基础清单重建。不要上传草案，也不要根据文件或标题猜测关键预期。巡检退出 1 时核对未通过项、证据缺口和新增风险，保留原报告。无新增风险仍要查看已知缺口。
 
 ## 核对关键业务
 

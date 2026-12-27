@@ -11,7 +11,8 @@
   },
   "scripts": {
     "check:architecture": "node scripts/check-architecture.mjs",
-    "test": "node --test --test-concurrency=2 test/*.test.mjs",
+    "lint:ui": "workbench-ui-lint --quiet",
+    "test": "npm run lint:ui && node --test --test-concurrency=2 test/*.test.mjs",
     "quality": "node bin/quality-center.mjs",
     "contract": "node packages/quality-contract/cli.mjs"
   },

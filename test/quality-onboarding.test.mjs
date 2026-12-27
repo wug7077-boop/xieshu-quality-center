@@ -215,7 +215,7 @@ test('组合模板从扫描建议到显式登记，巡检、采集、接口复�
   const primary = JSON.parse(run(['overview','--directory',directory]));
   assert.equal(primary.kind,'mainline');
   assert.deepEqual(primary.projects,[]);
-  assert.equal(primary.missing[0].status,'local');
+  assert.deepEqual(primary.missing,[]);
   const result = JSON.parse(run(['overview','--kind','development','--directory',directory]));
   assert.equal(result.projects[0].repository,data.repository);
   assert.equal(result.projects[0].audit.assemblies[0].members[0].status,'loaded');

@@ -3,7 +3,6 @@ import {tmpdir} from 'node:os';
 import {validBranch} from '@quality-center/contract';
 import {writeMainline} from '@quality-center/workbench/records';
 import {checkout,checkoutRepository} from './checkout.mjs';
-import {refreshCheckouts} from './task-progress.mjs';
 
 // HEAD and its symbolic target must come from a single remote advertisement.
 // Never use a tracking ref, the checked-out branch name or a fallback to main.
@@ -45,14 +44,7 @@ export function remoteHead(root,repository) {
 }
 
 export async function refreshMainline({root,directory}) {
-  const repository = checkoutRepository(root);
-  const head = await observeMainline(root,repository,directory);
-  await refreshCheckouts({directory},[{
-    repository,root,
-    defaultBranch:head.status==='verified'?head.branch:null,
-    remoteHeadSha:head.status==='verified'?head.headSha:null,
-  }],{merge:true}).catch(()=>{ /* checkout observation never invalidates remote mainline observation */ });
-  return head;
+  return observeMainline(root,checkoutRepository(root),directory);
 }
 
 // Persist every remote observation before accepting or rejecting a run.

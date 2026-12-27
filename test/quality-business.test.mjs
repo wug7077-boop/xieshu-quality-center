@@ -66,7 +66,11 @@ test('检出变化、跳过、同名歧义和文件异常均不能核销关键�
   const {current,baseline} = fixture();
   assert.equal(businessProtection(current,[]).risk,'unknown');
   assert.equal(businessProtection(current,[{...baseline,repository:'another/project'}]).features.length,0);
-  assert.equal(businessProtection(current,[baseline]).summary.criticalPassed,1);
+  const first = businessProtection(current,[baseline]);
+  assert.equal(first.summary.criticalPassed,1);
+  assert.equal(first.previousRunId,null);
+  assert.equal(first.risk,'none');
+  assert.equal(first.summary.regressed,0);
   for (const change of [r=>r.dirty=true,r=>r.checkoutChanged=true,r=>r.files[0].success=false,
     r=>r.files[0].results.pop(),r=>r.files[0].results[2].status='skip',
     r=>r.governance={scan:{testSelectors:{files:[{ambiguous:['threshold']}]}}}]) {

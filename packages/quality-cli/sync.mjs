@@ -13,12 +13,10 @@ import {catalogDigest,targets} from './onboard.mjs';
 import {governanceOf} from '@quality-center/contract';
 import {archiveMessage,readMonitor,saveMonitor,readQualityRecords,writeMainline} from '@quality-center/workbench/records';
 import {selectQualityRuns} from '@quality-center/workbench/projection';
-import {businessSummary} from '@quality-center/workbench/impact';
-import {auditProject,registrationPlan} from '@quality-center/workbench/governance';
+import {monitorProject} from '@quality-center/workbench/governance';
 import {checkout,checkoutRepository} from './checkout.mjs';
 import {refreshMainline} from './mainline.mjs';
 import {importRecords} from './center.mjs';
-import {refreshCheckouts,refreshTasks} from './task-progress.mjs';
 
 const cli = fileURLToPath(new URL('cli.mjs',import.meta.url));
 const quiet = ()=>{};
@@ -71,15 +69,10 @@ async function hostInput(project,head,current) {
 }
 
 function resultOf({current:row,prior,records},action) {
-  const passed = row.files.filter(f=>f.success).flatMap(f=>f.results).filter(t=>t.status==='pass').length;
-  const total = row.catalog.cases.length;
-  const failed = row.files.filter(f=>!f.success || f.results.some(t=>t.status==='fail')).length;
-  const findings = auditProject(row,prior).findings.filter(f=>f.state!=='resolved').length;
-  const {patrol} = registrationPlan(row,prior);
-  const business = businessSummary(row,records);
-  const review = passed!==total || findings || !total || business.risk!=='none' || patrol.status!=='steady';
-  const status = failed || business.summary?.failed ? 'failed' : review ? 'review' : 'ready';
-  return {status,action,headSha:row.headSha,runId:row.runId,passed,total,findings,patrol:{status:patrol.status,warnings:patrol.warnings},business};
+  const {business,patrol,monitoring} = monitorProject(row,prior,records);
+  const {status,passed,total,findings,caseChanges} = monitoring;
+  const {status:changeStatus,warnings} = patrol;
+  return {status,action,headSha:row.headSha,runId:row.runId,passed,total,findings,patrol:{status:changeStatus,warnings,caseChanges},business};
 }
 
 async function syncOne(project,directory,mode,ttl,hostAdapter) {
@@ -103,15 +96,16 @@ async function syncOne(project,directory,mode,ttl,hostAdapter) {
   const {current,status} = existing;
   const observed={status,headSha:head.headSha};
   if (status==='incomplete' || status==='stale') return observed;
+  // The published receipt carries its validated catalog. A local draft or
+  // an older checkout only matters when the operator asks us to collect.
+  if (mode==='refresh' || (!catalog && !collector)) {
+    return current ? resultOf(existing,'checked') : observed;
+  }
   let digest;
   if (catalog) {
     try {
       digest=await catalogDigest(catalog,repository);
     } catch { return {...observed,status:'catalog-invalid'}; }
-  }
-  if (mode==='refresh' || (!catalog && !collector)) {
-    if (current && digest && current.catalogDigest!==digest) return {...observed,status:'catalog-changed'};
-    return current ? resultOf(existing,'checked') : observed;
   }
   const checkoutRequired = {status:'checkout-required',headSha:head.headSha,message:'需要与远程主线一致的干净检出'};
   function atHead() {
@@ -170,9 +164,7 @@ export async function syncProjects(options) {
           {message:'请核对项目清单、检出、运行环境与快照目录'})});
       }
     }
-    const syncedProjects=projects.map((p,i)=>({...p,root:rows[i].root}));
-    if (registry) await refreshTasks({directory,registry,host},syncedProjects);
-    await refreshCheckouts({directory,registry,host},syncedProjects);
+    // Task and local-branch observations belong to an explicit remediate refresh.
     const publishOffline=offline ? monitor=>importRecords({directory,offline:true},quiet,monitor) : undefined;
     const {entry,nextDueAt,attempt}=await saveMonitor(directory,{mode,projects,managed:Boolean(registry),interval},publishOffline);
     return {mode,projects,entry,nextDueAt,attempt,needsReview:!projects.length || projects.some(p=>p.status!=='ready')};

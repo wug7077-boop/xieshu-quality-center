@@ -1,7 +1,7 @@
 // Read-only UI components for the unified mainline/developing/local-mainline/history
 // workflow, daily triage drill-down, candidate diff, post-merge verification, and context links.
-import {localLink,badge,button,empty,esc,runLabel,select,short,stat,table,toolbar,when} from './portfolio.js';
-import {sameRepository,repositoryEntry,roundKind,roundLabels} from './projection.js';
+import {localLink,badge,button,empty,esc,runLabel,short,stat,table,toolbar,when} from './portfolio.js';
+import {sameRepository,repositoryEntry,roundKind,roundLabels,compareRuns} from './projection.js';
 import {
   candidateStateLabels,
   defaultCandidateReport,
@@ -86,17 +86,17 @@ export function contextLinks({repository, issue, runId, pr, deliveryWorkflowId, 
 }
 
 export function viewModeBar(activeView, {mainline = 0, developing = 0, localMainline = 0, history = 0} = {}) {
-  const primary = [
-    ['mainline', '远程主线', mainline],
-    ['developing', '开发中', developing],
-    ['local-mainline', '本地主线', localMainline],
-  ];
+  const primary = [['mainline', '远程最新主线', mainline]];
+  if (activeView !== 'mainline') {
+    if (developing || activeView === 'developing') primary.push(['developing', '开发记录', developing]);
+    if (localMainline || activeView === 'local-mainline') primary.push(['local-mainline', '本地检出记录', localMainline]);
+  }
   return '<div class="topline view-mode-bar" role="region" aria-label="视图视角">' +
-    '<div class="mode-switch" role="group" aria-label="主视角切换">' +
+    '<div class="wb-subtabs mode-switch" role="group" aria-label="主视角切换">' +
     primary.map(([key, title, count]) =>
-      '<button type="button" data-action="viewMode" data-value="' + key + '"' +
-      (activeView === key ? ' aria-pressed="true"' : '') + '>' + esc(title) +
-      ' <small>' + esc(count) + '</small></button>'
+      '<button type="button" class="wb-subtab' + (activeView === key ? ' is-active' : '') +
+      '" data-action="viewMode" data-value="' + key + '" aria-pressed="' + (activeView === key) + '">' + esc(title) +
+      ' <small class="wb-pill">' + esc(count) + '</small></button>'
     ).join('') + '</div>' +
     '<div class="flex">' +
     '<button type="button" class="' + (activeView === 'history' ? 'toggle' : 'link') +
@@ -116,8 +116,8 @@ export function freshnessBanner(freshness, {offline = false} = {}) {
     times.monitorFinishedAt ? '最近巡检 ' + when(times.monitorFinishedAt) : null,
   ].filter(Boolean);
   const timeBar = '<p class="freshness-stamps">' +
-    badge(offline ? '离线快照' : '在线只读', offline ? 'warn' : 'blue') + ' ' +
-    esc(stamps.join(' · ') || '数据时点待同步（尚无任务或检出同步记录）') + '</p>';
+    (stamps.length ? stamps.map(stamp => '<span>' + esc(stamp) + '</span>').join('') :
+      '数据时点待同步（尚无任务或检出同步记录）') + '</p>';
   if (!degraded) return timeBar;
   return timeBar + '<div class="note warn" data-source-degraded="true"><strong>来源异常或数据已截断，不能视为全部正常：</strong>' +
     warnings.map(w => esc(w)).join('；') + '</div>';
@@ -311,7 +311,7 @@ function developingRow(group, {links, offline}) {
       }) + '</div>';
   }).join('');
 
-  return '<article class="surface pad issue-card" data-issue-key="' + esc(group.key) + '">' +
+  return '<article class="wb-card surface pad issue-card" data-issue-key="' + esc(group.key) + '">' +
     '<div class="topline"><div><strong>' + esc(group.title) + '</strong> ' +
     (group.branchCount > 1 ? badge(group.branchCount + ' 个分支', 'blue') : '') +
     (group.fallbackLabel ? badge('无关联 Issue', '') : '') +
@@ -342,7 +342,7 @@ export function developingView(tracking, {repository = null, links = {}, offline
       (entry.hasSnapshots ? '' : badge('暂无测试快照', 'warn')) +
       badge(entry.groups.length + ' 项开发中') + '</div></div>';
     if (!entry.groups.length) {
-      return '<section class="surface pad repo-dev-section">' + repoHeader +
+      return '<section class="wb-card surface pad repo-dev-section">' + repoHeader +
         '<p class="sub">已接入受管项目，当前尚无快照且暂无在途普通交付任务。</p></section>';
     }
     return '<section class="repo-dev-section">' + repoHeader +
@@ -424,7 +424,7 @@ export function postMergeReviewPanel(tracking, {repository = null, links = {}, o
           pr: task.pr, deliveryWorkflowId: task.deliveryWorkflowId, links, offline,
         }) + '</div>';
     }).join('');
-    return '<article class="surface pad review-card" data-review-issue="' + esc(group.key) + '">' +
+    return '<article class="wb-card surface pad review-card" data-review-issue="' + esc(group.key) + '">' +
       '<div class="topline"><h3>' + esc(group.repository + ' · ' + group.title) + '</h3>' +
       badge(gLabel, gTone) + '</div>' + multiNote + prCards + '</article>';
   }).join('');
@@ -507,13 +507,13 @@ export function historyIssuesPanel(tracking, {repository = null, records, links 
                 pr: task.pr, deliveryWorkflowId: task.deliveryWorkflowId, links, offline,
               }) + '</div>';
           }).join('');
-          return '<details class="surface pad history-issue"><summary><span class="topline"><strong>' +
+          return '<details class="wb-card surface pad history-issue"><summary><span class="topline"><strong>' +
             esc(group.repository + ' · ' + group.title) + '</strong>' + badgeHtml + '</span></summary>' +
             itemsHtml + '</details>';
         }).join('')
       : empty('尚无已归档或已关闭的历史任务。'));
 
-  // Preserve independent experiment and legacy uncategorized report entries (AC7).
+  // Only the archive lists individual runs, including retries and older heads.
   const snapshots = (records.snapshots ?? []).filter(s => !repository || sameRepository(s.catalog.repository,repository));
   const byKind = {mainline: [], development: [], pr: [], experiment: [], legacy: []};
   for (const s of snapshots) byKind[roundKind(s)].push(s);
@@ -522,21 +522,18 @@ export function historyIssuesPanel(tracking, {repository = null, records, links 
     return button('legacyKind', JSON.stringify([repository ?? '', key]), label + ' · ' + count, 'toggle');
   }).join(' ');
 
-  const specialRows = [...byKind.experiment, ...byKind.legacy].map(s => [
+  const rows = snapshots.sort(compareRuns).map(s => [
     esc(s.catalog.repository),
     badge(roundLabels[roundKind(s)], roundKind(s) === 'experiment' ? 'blue' : ''),
     button('portfolioRun', JSON.stringify([s.catalog.repository, s.runId]), runLabel(s) + ' →'),
-    button('openRunHistory', JSON.stringify([s.catalog.repository, s.runId]), '查看版本差异 →'),
+    button('openRunHistory', JSON.stringify([s.catalog.repository, s.runId]), '查看变化 →'),
   ]);
 
-  const legacySection = toolbar('轮次归档、独立试验与未分类旧报告') +
-    '<p>保留全部原有轮次类别、独立试验和未分类旧报告入口，以及原有版本差异对照。</p>' +
+  const archive = toolbar('历史记录 · ' + snapshots.length) +
+    '<p>按采集时间排列，包含同一提交的重跑记录。查看历史不会改变当前主线结果。</p>' +
     '<div class="flex history-kinds">' + categoryButtons + '</div>' +
-    (specialRows.length
-      ? table(['仓库', '类别', '轮次与提交', '版本差异'], specialRows, true)
-      : empty('当前范围没有独立试验或未分类旧报告。'));
-
-  return issueSection + legacySection;
+    (rows.length ? table(['仓库', '类别', '提交与采集时间', '变化详情'], rows, true) : empty('暂无报告。'));
+  return archive + (groups.length ? issueSection : '');
 }
 
 export function issueContextBar({repository, group, selectedItem, current, records = {}, links = {}, offline = false}) {
@@ -584,7 +581,7 @@ export function issueContextBar({repository, group, selectedItem, current, recor
     ...(task ? [['任务阶段', taskStageLabel(task)]] : []),
   ];
 
-  return '<section class="surface pad issue-context-bar" data-issue-context>' +
+  return '<section class="wb-card surface pad issue-context-bar" data-issue-context>' +
     '<div class="topline"><div><strong>' + esc(title) + '</strong> ' +
     (task ? badge(taskStageLabel(task), 'blue') : badge('待核对', 'warn')) + '</div>' +
     button('clearIssueContext', '', '退出 Issue 上下文', 'link') + '</div>' +
@@ -601,29 +598,22 @@ export function issueContextBar({repository, group, selectedItem, current, recor
     }) + '</section>';
 }
 
-export function candidateDiffPanel(diff, {alternatives = [], selectedBaseId = '', isManual = false} = {}) {
+export function candidateDiffPanel(diff) {
   if (!diff) return '';
-  const basePicker = select('candidateBase', '手动选择同仓更早轮次', [
-    ['', '默认对照同仓已核实远程主线'],
-    ...alternatives.map(row => [row.runId, roundLabels[roundKind(row)] + ' · ' + runLabel(row)]),
-  ], isManual ? selectedBaseId : '');
-
   if (!diff.comparable) {
-    return '<section class="surface pad candidate-diff" data-candidate-diff="unavailable">' +
-      toolbar('候选与主线差异', basePicker) +
+    return '<section class="wb-card surface pad candidate-diff" data-candidate-diff="unavailable">' +
+      toolbar('候选与主线差异') +
       '<div class="note warn"><strong>暂无可用对照（未计为零差异）：</strong>' + esc(diff.reason) + '</div></section>';
   }
 
   const {current, baseline, addedCases, removedCases, newFailures, fixedCases, persistentFailures, business, affectedComponents, reviewItems} = diff;
-  const modeBadge = diff.comparisonSource === 'mainline'
-    ? badge('对照同仓已核实远程主线', 'blue')
-    : badge('手动对照同仓更早轮次', '');
+  const modeBadge = badge('对照同仓已核实远程主线', 'blue');
   const pairInfo = '<p class="sub">所选轮次：' + esc(roundLabels[roundKind(current)] +
     (diff.currentCandidate.deliverySource === 'pinned' ? ' · 候选 ' + short(diff.currentCandidate.candidateSha) : '') +
     ' · 实测 ' + short(current.headSha) + ' · ' + current.runId) +
     '　vs　对照方：' + esc(roundLabels[roundKind(baseline)] + ' · ' + short(baseline.headSha) + ' · ' + baseline.runId) + '</p>';
 
-  const summaryCards = '<div class="summary">' +
+  const summaryCards = '<div class="wb-hero-grid summary">' +
     stat('用例变化', '+' + addedCases.length + ' / −' + removedCases.length,
       removedCases.length ? '存在用例移除，请核对保护' : '无用例移除') +
     stat('新增失败', newFailures.length + ' 条用例 · ' + diff.newFailedFiles.length + ' 个文件',
@@ -682,9 +672,8 @@ export function candidateDiffPanel(diff, {alternatives = [], selectedBaseId = ''
       '</ul></div>');
   }
 
-  return '<section class="surface pad candidate-diff" data-candidate-diff="ready">' +
-    toolbar('候选差异对照', modeBadge + ' ' + basePicker +
-      (isManual ? button('defaultBase', '', '恢复默认对照主线', 'link') : '')) +
+  return '<section class="wb-card surface pad candidate-diff" data-candidate-diff="ready">' +
+    toolbar('候选差异对照', modeBadge) +
     pairInfo + summaryCards +
     (details.length ? '<details open><summary>查看差异明细</summary>' + details.join('') + '</details>'
       : '<p class="sub">两轮可比范围内用例与受影响组件无差异。</p>') +

@@ -112,8 +112,8 @@ function baselineStatus(records,repository,head,runs) {
   return runs.some(row=>matches(row,head)) ? 'ready' : 'missing';
 }
 
-// An explicit historical pair may cross categories. Automatic comparison never
-// takes an arbitrary adjacent run from another branch or a later execution.
+// Reruns replace the result at HEAD, never the previous distinct mainline.
+// Only an earlier, stable observation from the same branch is comparable.
 export function previousFor(current,records) {
   const {repository} = current.catalog;
   const kind = roundKind(current);
@@ -127,7 +127,7 @@ export function previousFor(current,records) {
     if (!current.round?.branch) return undefined;
   }
   return earlier.find(row=>roundKind(row) === kind && row.round?.branch === current.round?.branch &&
-    (kind !== 'mainline' || stable(row)));
+    (kind !== 'mainline' || (stable(row) && row.headSha !== current.headSha)));
 }
 
 export function selectQualityRuns(records,repository,params = new URLSearchParams()) {
@@ -142,22 +142,36 @@ export function selectQualityRuns(records,repository,params = new URLSearchParam
     ['kind','run','repo'].some(key=>params.getAll(key).length > 1) ||
     (params.has('run') && !filtered.includes(targeted));
   const current = invalid ? undefined : targeted ?? (kind === 'mainline' ? reference : filtered[0]);
-  const alternatives = current ? runs.filter(row=>isEarlier(current,row)) : [];
-  const prior = params.getAll('base').length > 1 ? undefined : params.has('base') ?
-    alternatives.find(row=>row.runId === params.get('base')) : current && previousFor(current,records);
-  return {runs,filtered,current,prior,alternatives,reference,kind,counts,mainline,
-    invalidBase:params.getAll('base').length > 1 || Boolean(params.get('base') && !prior),
-    status:invalid ? 'invalid' : current ? 'ready' :
-      kind !== 'mainline' || (!runs.length && !mainline && status !== 'incomplete') ? 'empty' : status};
+  const prior = current && previousFor(current,records);
+  return {runs,filtered,current,prior,reference,kind,counts,mainline,
+    status:invalid ? 'invalid' : current ? 'ready' : kind === 'mainline' ? status : 'empty'};
+}
+
+export function qualityRepositories(records,kind = 'mainline') {
+  const repositories = new Map();
+  const main = kind === 'mainline';
+  function add(name) {
+    if (!name || (main && name.startsWith('local/'))) return;
+    if (!repositories.has(repositoryKey(name))) repositories.set(repositoryKey(name), name);
+  }
+  // Publishing an experiment, PR or local report does not enroll a project.
+  for (const row of records.snapshots) {
+    if (!main || roundKind(row) === 'mainline') add(row.catalog.repository);
+  }
+  for (const row of records.mainlines ?? []) add(row.repository);
+  if (main) {
+    const targets = records.monitor?.attempt?.projects ?? records.monitor?.projects ?? records.work?.projects ?? [];
+    for (const {repository,status,state} of targets) {
+      if (status === 'inactive' || (state && state !== 'active')) repositories.delete(repositoryKey(repository));
+      else add(repository);
+    }
+  }
+  return [...repositories.values()];
 }
 
 export function qualityScopes(records,kind = 'mainline') {
-  const repositories = new Map();
-  for (const name of [...records.snapshots.map(row=>row.catalog.repository), ...(records.mainlines ?? []).map(row=>row.repository)]) {
-    if (!repositories.has(repositoryKey(name))) repositories.set(repositoryKey(name), name);
-  }
   const params = new URLSearchParams({kind});
-  return [...repositories.values()].map(repository=>({repository,...selectQualityRuns(records,repository,params)}));
+  return qualityRepositories(records,kind).map(repository=>({repository,...selectQualityRuns(records,repository,params)}));
 }
 
 export function scopedSnapshots(records,kind = 'mainline') {
@@ -166,6 +180,11 @@ export function scopedSnapshots(records,kind = 'mainline') {
 
 const byId = items => new Map(items.map(item => [item.id, item]));
 const sameIds = (a, b) => a.length === b.length && a.every(id => b.includes(id));
+
+export function caseBindingChange(from, to) {
+  if (!sameIds(from.behaviorIds, to.behaviorIds) || from.level !== to.level) return 'modified';
+  if (from.name !== to.name || from.file !== to.file) return 'moved';
+}
 
 function relationChanged(kind, from, to) {
   if (!sameIds(from.paths ?? [], to.paths ?? [])) return true;
@@ -190,8 +209,7 @@ function diffCatalogs(before, after) {
       if (!from) change = 'added';
       else if (!to) change = 'removed';
       else if (kind === 'cases') {
-        if (!sameIds(from.behaviorIds, to.behaviorIds) || from.level !== to.level) change = 'modified';
-        else if (from.name !== to.name || from.file !== to.file) change = 'moved';
+        change = caseBindingChange(from,to);
       } else if (kind === 'components') {
         if (['title', 'type', 'version', 'responsibility', 'architectureLayer'].some(key => from[key] !== to[key]) ||
             ['paths', 'dependsOn'].some(key => !sameIds(from[key] ?? [], to[key] ?? [])) ||

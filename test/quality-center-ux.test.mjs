@@ -28,6 +28,8 @@ test('五个业务入口保留全部旧页签，只有同宿主登记的治理�
     const html = navigation(key);
     assert.equal(html.split('</nav>')[0].match(/data-action="tab"/g).length,5);
     assert.ok(html.includes('data-value="' + key + '" aria-current="page"'));
+    assert.equal(html.match(/wb-seg-tab is-active/g)?.length,1);
+    if (key !== 'overview') assert.equal(html.match(/wb-subtab is-active/g)?.length,1);
   }
   const html = governanceLink(repo,target);
   assert.match(html,/href="\/tools\/governance\/\?repository=acme%2Ftemperature&amp;pillar=test"/);
@@ -36,18 +38,54 @@ test('五个业务入口保留全部旧页签，只有同宿主登记的治理�
   assert.equal(governanceLink('local/temperature',target),'');
 });
 
-test('同仓按早晚选择对照，历史链接带较新、同轮、已失效或跨仓参数时取消比较',()=>{
+test('工作台总览使用四张指标卡，表格保留手机行标签和项目入口', () => {
+  const records = {snapshots:[snapshot()],mainlines:[],issues:[]};
+  const html = overviewPanel({...qualityPortfolio(records,'all'),kind:'all',labels:roundLabels});
+  assert.equal(html.match(/wb-hero-card/g)?.length,4);
+  assert.match(html,/wb-hero-grid/);
+  assert.match(html,/wb-table-wrap[^>]*><table class="wb-table">/);
+  assert.match(html,/data-label="项目与提交".*data-action="portfolioRun"/);
+});
+
+test('清单缺口已补齐，改名仍提示变化复核，未通过时不能只提示改名', () => {
+  const rows = [snapshot('latest',2),snapshot('earlier',1)];
+  for (const row of rows) {
+    row.round = {kind:'mainline',branch:'main'};
+    delete row.catalog.quality;
+    for (const c of row.catalog.components) c.responsibility = c.title;
+    row.files[0].results.forEach(item => item.status = 'pass');
+    Object.assign(row.governance.scan.testSelectors.files[0],{
+      count:row.catalog.cases.length,selectorDigest:row.headSha[0].repeat(64),
+    });
+  }
+  const [latest,earlier] = rows;
+  earlier.governance.scan.sources.push('new.py');
+  latest.governance.scan.sources.push('new.py');
+  latest.catalog.components[0].paths.push('new.py');
+  latest.catalog.cases[0].name += '_expanded';
+  const head = {repository:repo,status:'verified',branch:'main',headSha:latest.headSha,observedAt:latest.startedAt};
+  const records = {snapshots:rows,mainlines:[head]};
+  const render = () => overviewPanel({...qualityPortfolio(records),kind:'mainline',labels:roundLabels});
+  const html = render();
+  assert.match(html,/待处理项.*?<strong>0<\/strong>.*变化待复核.*?<strong>1 个项目<\/strong>/s);
+  assert.match(html,/变化需复核.*改名或改绑 1/s);
+  assert.doesNotMatch(html,/已就绪/);
+  latest.files[0].results[0].status = 'fail';
+  assert.match(render(),/验证失败/);
+  assert.doesNotMatch(render(),/变化需复核/);
+  latest.files[0].results[0].status = 'pass';
+  delete earlier.governance.scan.testSelectors.files[0].selectorDigest;
+  assert.match(render(),/变化证据不全/);
+});
+
+test('历史链接仅定位报告，旧版手选对照参数无法覆盖或取消自动变化检测',()=>{
   const old=snapshot('r1',1), middle=snapshot(), latest=snapshot('r3',3), foreign=snapshot('other',1,'org/other');
   const select = query => selectedRuns([middle,old,latest,foreign],repo,new URLSearchParams(query));
   assert.equal(select('').current,latest);
   assert.equal(select('run=r2').prior,old);
-  assert.deepEqual(select('run=r2').alternatives,[old]);
-  assert.equal(select('run=r2&base=').prior,undefined);
-  assert.equal(select('run=r2&base=').invalidBase,false);
-  for (const id of ['r2','r3','missing','other']) {
+  for (const id of ['','r2','r3','missing','other']) {
     const scope=select('run=r2&base='+id);
-    assert.equal(scope.invalidBase,true);
-    assert.equal(scope.prior,undefined);
+    assert.equal(scope.prior,old);
     assert.equal(scope.current,middle);
   }
   assert.equal(select('run=unknown').current,undefined);
@@ -135,11 +173,11 @@ test('总览只汇总已核实的远程主线，其他轮次按类别查看且�
   const records = {snapshots:[newer,primary,local],mainlines:[head]};
   const render = (kind='mainline') => overviewPanel({...qualityPortfolio(records,kind),kind,labels:roundLabels});
   const main = render();
-  assert.match(main,/远程主线 · 1.*开发分支 · 1.*未分类 · 1.*全部轮次 · 3/s);
-  assert.match(main,/已取得主线回执.*1 \/ 2.*用例通过.*2 \/ 3/s);
+  assert.doesNotMatch(main,/data-key="kind"|开发分支 · 1|未分类 · 1|全部轮次 · 3/);
+  assert.match(main,/已取得主线回执.*1 \/ 1.*用例通过.*2 \/ 3/s);
   assert.match(main,/main-a.*origin\/release\/a.*111111111/);
-  assert.match(main,/local\/example.*本地项目没有远程主线/s);
-  assert.doesNotMatch(main,/dev-b/);
+  assert.doesNotMatch(main,/local\/example|本地项目没有远程主线|dev-b/);
+  assert.match(render('all'),/local\/example/);
   assert.match(render('development'),/开发分支.*仅供对照.*dev-b/s);
   assert.doesNotMatch(render('development'),/main-a/);
   head.headSha = 'a'.repeat(40);
@@ -148,6 +186,35 @@ test('总览只汇总已核实的远程主线，其他轮次按类别查看且�
   head.branch = 'release/<img>';
   assert.match(render(),/origin\/release\/&lt;img&gt;/);
   assert.doesNotMatch(render(),/<img>/);
+});
+
+test('指针单独更新、失联或同一提交换回执后，过期的巡检摘要不能维持就绪',()=>{
+  const current=snapshot('main',1);
+  current.round={kind:'mainline',branch:'trunk'};
+  current.files[0].results.forEach(row=>row.status='pass');
+  delete current.catalog.quality;
+  for (const c of current.catalog.components) c.responsibility=c.title;
+  current.governance.scan.testSelectors.files[0].count=current.catalog.cases.length;
+  const head={repository:repo,status:'verified',branch:'trunk',headSha:current.headSha,observedAt:current.startedAt};
+  const records={snapshots:[current],mainlines:[head]};
+  const monitor={history:[{finishedAt:current.startedAt,mode:'refresh',total:1,ready:1,changed:0,failed:0}],
+    projects:[{repository:repo,status:'ready',access:'configured',headSha:current.headSha,runId:current.runId,
+      passed:3,total:3,findings:0,caseChanges:null}]};
+  const render=()=>overviewPanel({...qualityPortfolio(records),kind:'mainline',labels:roundLabels,monitor});
+  assert.match(render(),/已就绪/);
+  monitor.projects[0].status='review';
+  assert.match(render(),/data-state="ready"/);
+  monitor.projects[0].status='ready';
+  head.status='unavailable';
+  assert.doesNotMatch(render(),/已就绪|3 \/ 3 通过/);
+  head.status='verified';
+  head.headSha='a'.repeat(40);
+  assert.doesNotMatch(render(),/已就绪|3 \/ 3 通过/);
+  head.headSha=current.headSha;
+  records.snapshots.push({...snapshot('again',2),round:current.round,headSha:head.headSha});
+  assert.doesNotMatch(render(),/已就绪|3 \/ 3 通过/);
+  assert.match(render(),/2 \/ 3/);
+  assert.match(render(),/验证失败/);
 });
 
 test('带仓库参数的工作台可切仓、退回总览、保留巡检筛选，轮次失效或无快照时不借用其他仓库',async t=>{
@@ -233,14 +300,15 @@ test('带仓库参数的工作台可切仓、退回总览、保留巡检筛选�
   snapshots.push(primary,development);
   mainlines.push({repository:repo,status:'verified',branch:'release',headSha:primary.headSha,observedAt:primary.startedAt});
   route('repo=acme%2Ftemperature&tab=business');
-  assert.match(panel.innerHTML,/value="first-main" selected.*远程主线基准.*origin\/release/s);
-  assert.doesNotMatch(panel.innerHTML,/latest-dev/);
+  assert.match(panel.innerHTML,/远程最新主线.*origin\/release.*2 \/ 3 通过.*首次盘点/s);
+  assert.doesNotMatch(panel.innerHTML,/latest-dev|data-key="(kind|base|run)"|未选对照|调整对照/);
+  click('tab','audit');
+  assert.doesNotMatch(String(location.hash),/run=|base=/);
+  click('viewMode','history');
+  assert.match(panel.innerHTML,/历史记录.*latest-dev.*first-main/s);
   select('kind','development');
-  assert.match(panel.innerHTML,/value="latest-dev" selected.*开发分支 · 仅供对照.*feature\/x.*value="first-main" selected/s);
-  select('base','');
-  assert.match(panel.innerHTML,/与主线对比/);
-  click('base','first-main');
-  assert.match(panel.innerHTML,/对照 远程主线/);
+  assert.match(panel.innerHTML,/value="latest-dev" selected.*开发分支 · 仅供对照.*feature\/x.*对照同仓已核实远程主线/s);
+  assert.doesNotMatch(panel.innerHTML,/data-key="(candidateBase|base)"|手动对照|调整对照/);
   route('repo=acme%2Ftemperature&kind=pr&run=latest-dev');
   assert.match(panel.innerHTML,/轮次类别与链接不符/);
   assert.doesNotMatch(panel.innerHTML,/value="latest-dev" selected/);
@@ -255,9 +323,33 @@ test('带仓库参数的工作台可切仓、退回总览、保留巡检筛选�
   snapshots.pop();
   route('run=latest-dev');
   click('tab','overview');
-  assert.match(panel.innerHTML,/value="mainline" selected/);
-  assert.doesNotMatch(panel.innerHTML,/latest-dev/);
+  assert.match(panel.innerHTML,/远程最新主线.*历史记录/);
+  assert.doesNotMatch(panel.innerHTML,/latest-dev|开发测试失败|待主线复核|本地主线|data-key="(kind|base|run)"/);
+  click('portfolioRun',JSON.stringify([repo,primary.runId]));
+  assert.doesNotMatch(String(location.hash),/run=|base=/);
+  const next=snapshot('second-main',5);
+  next.round={kind:'mainline',branch:'release'};
+  next.catalog.cases.pop();
+  next.files[0].results.pop();
+  next.files[0].results.find(c=>c.id==='invalid').status='skip';
+  next.catalog.cases[0].name='TemperatureTests.test_renamed';
+  snapshots.push(next);
+  mainlines[0].headSha=next.headSha;
+  mainlines[0].observedAt=next.startedAt;
+  listeners.hashchange();
+  assert.match(panel.innerHTML,/远程最新主线.*second-main.*新增 0 · 删除 1/s);
+  click('tab','history');
+  assert.match(panel.innerHTML,/失去通过证据 · 1 条.*data-action="case" data-value="invalid".*跳过/s);
+  assert.match(panel.innerHTML,/data-label="类别".*改名.*data-label="当前版本".*test_renamed/s);
+  assert.doesNotMatch(panel.innerHTML,/变化明细 →/);
+  assert.equal(panel.innerHTML.match(/新增 0 · 删除 1/g)?.length,1);
+  route('tab=overview');
+  assert.match(panel.innerHTML,/新增 0 · 删除 1/);
+  snapshots.pop();
+  mainlines[0].headSha=primary.headSha;
   route('');
+  click('viewMode','history');
+  assert.match(panel.innerHTML,/历史记录.*latest-dev.*first-main/s);
   select('kind','legacy');
   assert.match(panel.innerHTML,/跨项目质量总览.*value="legacy" selected/);
   select('kind','development');

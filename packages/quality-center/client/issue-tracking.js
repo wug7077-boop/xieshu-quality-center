@@ -88,6 +88,7 @@ export function allRepositories(records) {
   };
   for (const s of records.snapshots ?? []) add(s.catalog?.repository);
   for (const m of records.mainlines ?? []) add(m.repository);
+  for (const p of records.monitor?.attempt?.projects ?? records.monitor?.projects ?? []) add(p.repository);
   for (const p of records.work?.projects ?? []) add(p.repository);
   for (const d of records.work?.deliveries ?? []) add(d.repository);
   for (const t of records.work?.tasks ?? []) add(t.repository);
@@ -890,47 +891,24 @@ export function verifyMergedDelivery(task, records, boardCache = new Map(), {can
   };
 }
 
-// Compare a candidate/development run against the comparable verified remote mainline
-// (or an explicitly selected earlier same-repo run). Never counts missing baseline as zero diff.
-export function candidateDiff(current, records, {baseRun = null} = {}) {
+// Archived candidates can only use the independently verified remote head.
+export function candidateDiff(current, records) {
   if (!current) return {comparable: false, reason: '当前没有选定的测试轮次', baseline: null};
   const repository = current.catalog.repository;
-  const scope = selectQualityRuns(records, repository);
-
-  let baseline = null;
-  let comparisonSource = 'mainline';
-  let unavailableReason = null;
-
-  if (baseRun) {
-    if (!sameRepository(baseRun.catalog.repository,repository)) {
-      unavailableReason = '对照轮次不属于同一仓库';
-    } else if (baseRun.runId === current.runId) {
-      unavailableReason = '不能与同一轮次自身对比';
-    } else if (!isEarlier(current, baseRun)) {
-      unavailableReason = '手动对照须选择同仓更早轮次';
-    } else {
-      baseline = baseRun;
-      comparisonSource = baseRun === scope.reference ? 'mainline' : 'manual';
-    }
-  } else {
-    if (scope.status !== 'ready' || !scope.reference) {
-      const reasons = {
-        unverified: '远程主线尚未核对，无法自动对照',
-        unavailable: '远程主线核对失败，无法自动对照',
-        missing: '远程主线当前提交尚无有效测试报告，无法自动对照',
-        stale: '远程主线观测已过期，请先重新核对',
-        incomplete: '本仓测试记录不完整，无法可靠对照远程主线',
-        local: '本地项目没有远程主线，可手动选择同仓更早轮次对照',
-        empty: '尚无已核实的远程主线报告',
-      };
-      unavailableReason = reasons[scope.status] ?? '没有可用的同仓已核实远程主线报告';
-    } else if (scope.reference.runId === current.runId) {
-      unavailableReason = '当前查看的正是远程主线基准轮次';
-    } else {
-      baseline = scope.reference;
-      comparisonSource = 'mainline';
-    }
-  }
+  const {reference,status} = selectQualityRuns(records,repository);
+  const baseline = reference && reference.runId !== current.runId ? reference : null;
+  const comparisonSource = 'mainline';
+  const reasons = {
+    unverified: '远程主线尚未核对，无法自动对照',
+    unavailable: '远程主线核对失败，无法自动对照',
+    missing: '远程主线当前提交尚无有效测试报告，无法自动对照',
+    stale: '远程主线观测已过期，请先重新核对',
+    incomplete: '本仓测试记录不完整，无法可靠对照远程主线',
+    local: '本地项目没有远程主线',
+    empty: '尚无已核实的远程主线报告',
+    ready: '当前查看的正是远程最新主线',
+  };
+  const unavailableReason = reasons[status] ?? '没有可用的同仓已核实远程主线报告';
 
   if (!baseline) {
     return {
@@ -1552,10 +1530,12 @@ export function issueTrackingPortfolio(records) {
   // Build AC1 four-card daily triage drill-down.
   const mainlinePortfolio = qualityPortfolio(records, 'mainline');
   const mainlineAlerts = [];
+  const mainlineResults = new Map();
   for (const project of mainlinePortfolio.projects) {
     const repo = project.snapshot.catalog.repository;
     const summary = snapshotSummary(project.snapshot);
-    const biz = businessProtection(project.snapshot, records.businessBaselines ?? [], null, {shadows: records.shadows});
+    const {business:biz,monitoring} = project;
+    mainlineResults.set(repositoryKey(repo), {business:biz,monitoring});
     if (summary.hasFailure || biz.summary.failed > 0) {
       mainlineAlerts.push({
         repository: repo,
@@ -1575,10 +1555,6 @@ export function issueTrackingPortfolio(records) {
       });
     }
   }
-  const seenMainlineRepos = new Set([
-    ...mainlinePortfolio.projects.map(p => p.snapshot.catalog.repository.toLowerCase()),
-    ...mainlinePortfolio.missing.map(g => g.repository.toLowerCase()),
-  ]);
   for (const gap of mainlinePortfolio.missing) {
     mainlineAlerts.push({
       repository: gap.repository,
@@ -1588,22 +1564,6 @@ export function issueTrackingPortfolio(records) {
       failedCases: [],
       businessFailed: 0,
       message: `缺少有效远程主线报告（${gap.status}）`,
-    });
-  }
-  for (const project of records.work?.projects ?? []) {
-    if (!project?.repository || (project.state && project.state !== 'active')) continue;
-    if (project.repository.startsWith('local/')) continue;
-    const key = project.repository.toLowerCase();
-    if (seenMainlineRepos.has(key)) continue;
-    seenMainlineRepos.add(key);
-    mainlineAlerts.push({
-      repository: project.repository,
-      kind: 'missing',
-      status: 'unverified',
-      failedCount: 0,
-      failedCases: [],
-      businessFailed: 0,
-      message: '已接入项目尚无远程主线核对与测试报告（缺证）',
     });
   }
 
@@ -1669,6 +1629,7 @@ export function issueTrackingPortfolio(records) {
 
   return {
     repositories: repos,
+    mainlineResults,
     freshness,
     developingByRepo,
     pendingReviewByRepo,

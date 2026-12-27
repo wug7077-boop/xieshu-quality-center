@@ -1,4 +1,5 @@
-import {sameRepository,repositoryKey, compareRuns, projectSnapshot, qualityScopes } from './projection.js';
+import {sameRepository,repositoryKey, caseBindingChange, compareRuns, projectSnapshot, qualityScopes } from './projection.js';
+import {businessSummary} from './impact.js';
 
 import { localSelectorFiles, templates } from './contract.js';
 export { localSelectorFiles, templates };
@@ -185,13 +186,17 @@ function inspect(snapshot,previous,prior) {
   if (!quality?.runtime || !snapshot.runtime) unknown('runtime');
   if (dirty || checkoutChanged) add('runtime','checkout',catalog.repository,'受测版本待确认','使用干净且稳定的检出重跑。');
   for (const [category, keys] of [['rules',quality?.rules], ['baseline',quality?.baseline && [quality.baseline]]]) {
+    if (category === 'baseline' && !keys) {
+      status.set(category,'na');
+      continue;
+    }
     const found = filesPresent(keys,governance?.tracked);
     if (found === null) unknown(category);
     if (found === false) add(category,'missing.' + category,keys.join('、'),'提交中未找到登记文件','核实登记路径，另行核对规则执行与保护回执。');
   }
   if (quality) {
-    for (const [field,category] of [['framework','framework'],['runtime','runtime'],['rules','rules'],['baseline','baseline']]) {
-      if (!quality[field]?.length) add(category,'setting.' + field,catalog.repository,'未登记' + titles[category],'补充 quality.' + field + ' 的来源，保留待确认项。');
+    for (const field of ['framework','runtime','rules']) {
+      if (!quality[field]?.length) add(field,'setting.' + field,catalog.repository,'未登记' + titles[field],'补充 quality.' + field + ' 的来源，保留待确认项。');
     }
   }
   const missingObservation = previous?.observation?.interfaces.some(old=>
@@ -388,7 +393,7 @@ export function qualityPortfolio(records,kind='mainline') {
     ({snapshot,previous,mainline,counts,kind}));
   const missing = scopes.filter(row=>!row.current).map(({repository,status,mainline,counts})=>
     ({repository,status,mainline,counts}));
-  return {...summarizePortfolio(pairs),missing};
+  return {...summarizePortfolio(pairs,records),missing};
 }
 
 // Raw fixture and analysis API. Production overviews select their scope first.
@@ -400,14 +405,14 @@ export function portfolioOverview(snapshots) {
   return summarizePortfolio(pairs);
 }
 
-function summarizePortfolio(pairs) {
+function summarizePortfolio(pairs,records) {
   const projects = [], groups = new Map();
   for (const {snapshot,previous,...scope} of pairs) {
     const {repository} = snapshot.catalog;
-    const prior = previous && inspect(previous);
-    const audit = compareAudit(snapshot,previous,prior);
-    const patrol = patrolOf(snapshot,previous,audit,prior,registrationChanges(snapshot,previous),passedIds(snapshot));
-    projects.push({snapshot,audit,patrol,...scope});
+    const {audit,patrol,business,monitoring} = records ?
+      monitorProject(snapshot,previous,records) : reviewSnapshot(snapshot,previous);
+    projects.push({snapshot,audit,patrol,...scope,...(business && {business}),
+      ...(scope.kind === 'mainline' && {monitoring})});
     const contracts = snapshot.catalog.contracts?.filter(row => row.sharedKey);
     if (!contracts?.length) continue;
     const view = projectSnapshot(snapshot);
@@ -499,14 +504,17 @@ function testChanges(before, after, warnings) {
 function patrolOf(snapshot, previous, current, prior, changes, verified) {
   const warnings = [];
   const addedGaps = {source:[],tests:[],dependencies:[]};
-  if (!previous) return {status:'initial',warnings,files:[],regressions:[],reassigned:[],newFindings:[],addedGaps};
+  if (!previous) return {status:'initial',caseChanges:null,warnings,files:[],regressions:[],reassigned:[],newFindings:[],addedGaps};
   const a = previous.governance?.scan, b = snapshot.governance?.scan;
   if ([previous,snapshot].some(row => row.dirty || row.checkoutChanged)) warnings.push('存在未提交改动或采集期间检出变化，需在稳定检出复核。');
-  if ([a,b].some(scan => !scan?.sources || !scan.tests || !scan.testSelectors || scan.truncated || scan.testSelectors.truncated)) {
+  // A report-only integration can still compare registered IDs and outcomes.
+  // Once inventory is present, a missing or partial side is a coverage warning.
+  const inventory = Boolean(a || b);
+  if (inventory && [a,b].some(scan => !scan?.sources || !scan.tests || !scan.testSelectors || scan.truncated || scan.testSelectors.truncated)) {
     warnings.push('缺少完整的源码、测试文件或选择器清单，无法确认全部变化。');
   }
   if (current.scope.incompleteEvidence) warnings.push('上轮动态用例或接口观测范围尚未完整复核。');
-  if (missingInventory(previous).size || missingInventory(snapshot).size) warnings.push(incompleteMessage);
+  if (inventory && (missingInventory(previous).size || missingInventory(snapshot).size)) warnings.push(incompleteMessage);
   const files = testChanges(a,b,warnings);
   const removedTests = new Set(files.filter(row => row.change === 'removed').map(row => row.file));
   for (const key of ['sources','tests']) {
@@ -526,7 +534,7 @@ function patrolOf(snapshot, previous, current, prior, changes, verified) {
   const former = new Map(previous.catalog.cases.map(c => [c.id,c]));
   const reassigned = snapshot.catalog.cases.filter(c => {
     const old = former.get(c.id);
-    return old && (old.file !== c.file || old.name !== c.name);
+    return old && caseBindingChange(old,c);
   }).map(c => c.id);
   const regressions = [...passedIds(previous)].filter(id => active.has(id) && !verified.has(id));
   const newFindings = current.findings.filter(f => f.state !== 'resolved' && !prior.findings.has(f.id)).map(f => f.id);
@@ -534,15 +542,49 @@ function patrolOf(snapshot, previous, current, prior, changes, verified) {
     Object.values(changes).some(group => group.removed.length) ||
     files.some(row => row.change === 'removed' || row.after.missing > (row.before?.missing ?? 0) ||
       (row.before && (row.after.count < row.before.count || (row.selectorChanged && row.after.count === row.before.count))));
-  return {status:warnings.length ? 'incomplete' : risk ? 'attention' : 'steady',warnings,files,regressions,reassigned,newFindings,addedGaps};
+  const caseChanges = {fromSha:previous.headSha,added:changes.cases.added.length,removed:changes.cases.removed.length,
+    reassigned:reassigned.length,regressions:regressions.length};
+  return {status:warnings.length ? 'incomplete' : risk ? 'attention' : 'steady',caseChanges,warnings,files,regressions,reassigned,newFindings,addedGaps};
+}
+
+// Routine monitoring only needs the audit and changes. Build registration
+// groups and collect individual remediation items on explicit request.
+export function reviewSnapshot(snapshot,previous = null) {
+  const prior = previous && inspect(previous);
+  const audit = compareAudit(snapshot,previous,prior);
+  const changes = registrationChanges(snapshot,previous);
+  const verified = passedIds(snapshot);
+  return {audit,changes,verified,patrol:patrolOf(snapshot,previous,audit,prior,changes,verified)};
+}
+
+// Selection has already verified the branch and commit. A matching report
+// may still be red, incomplete or require review of a change.
+export function monitorProject(snapshot,previous,records) {
+  const {audit,patrol,verified} = reviewSnapshot(snapshot,previous);
+  const business = businessSummary(snapshot,records,previous ?? null);
+  const passed = verified.size, total = snapshot.catalog.cases.length;
+  const findings = audit.findings.filter(f=>f.state !== 'resolved').length;
+  const failed = snapshot.files?.some(f=>!f.success || f.results.some(t=>t.status === 'fail'));
+  const review = !total || passed !== total || findings || (business.baseline && business.risk !== 'none') ||
+    !['initial','steady'].includes(patrol.status);
+  const status = failed || business.summary.failed ? 'failed' : review ? 'review' : 'ready';
+  return {audit,patrol,business,monitoring:{status,passed,total,findings,caseChanges:patrol.caseChanges}};
+}
+
+const reportRef = ({headSha,runId,catalogDigest,startedAt,dirty,checkoutChanged}) =>
+  ({headSha,runId,catalogDigest,startedAt,dirty,checkoutChanged});
+
+export function patrolReport(snapshot,previous,{changes,patrol}) {
+  return {schemaVersion:1,repository:snapshot.catalog.repository,...reportRef(snapshot),
+    previous:previous ? reportRef(previous) : null,changes,patrol};
 }
 
 // A registration plan is a projection of a verified report. It has no authority
 // to assign an owner, invent an expectation or close a previously reported gap.
 export function registrationPlan(snapshot, previous = null) {
   if (previous && previous.runId === snapshot.runId) throw new Error('请选择不同的对照轮次');
-  const prior = previous && inspect(previous);
-  const audit = compareAudit(snapshot,previous,prior);
+  const review = reviewSnapshot(snapshot,previous);
+  const {audit,verified} = review;
   const {scope, uncovered, findings} = audit;
   const {catalog, governance, files, dependencies} = snapshot;
   const scan = governance?.scan;
@@ -555,7 +597,6 @@ export function registrationPlan(snapshot, previous = null) {
   const inventory = new Map(scan?.testSelectors?.files.map(row => [row.file,row]));
   const registered = Map.groupBy(catalog.cases, item => item.file);
   const unscanned = missingInventory(snapshot);
-  const verified = passedIds(snapshot);
   const runtimeAmbiguities = new Set(files.flatMap(row => row.results.filter(c => c.status === 'ambiguous').map(c => c.id)));
   const pending = new Set(findings.filter(f => f.state !== 'resolved').map(f => f.id));
   const tests = [];
@@ -582,11 +623,7 @@ export function registrationPlan(snapshot, previous = null) {
   const mapped = new Set(catalog.cases.flatMap(c => c.behaviorIds));
   const mapping = catalog.behaviors.filter(b => !mapped.has(b.id));
   const unassigned = dependencies.filter(row => !row.componentIds.length);
-  const ref = ({headSha,runId,catalogDigest,startedAt,dirty,checkoutChanged}) =>
-    ({headSha,runId,catalogDigest,startedAt,dirty,checkoutChanged});
-  const changes = registrationChanges(snapshot,previous);
-  return {schemaVersion:1,mode:'registration-plan',repository:catalog.repository,...ref(snapshot),
-    previous:previous && ref(previous),changes,patrol:patrolOf(snapshot,previous,audit,prior,changes,verified),
+  return {...patrolReport(snapshot,previous,review),mode:'registration-plan',
     scope:{sourceCount:scan?.sources?.length ?? null,testCount:scan?.tests?.length ?? null,
       selectorCount:scope.selectorCount ?? null,
       knownMissingSelectors,

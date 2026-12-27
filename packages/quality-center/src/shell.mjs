@@ -16,8 +16,19 @@ export function navigationFor(entry, links = {}) {
   return () => pages;
 }
 
-export function readShellCss() {
-  return readFile(new URL('./shell.css', import.meta.url));
+// Only these two package modules are browser entries in both delivery modes.
+export const browserModules = new Map([
+  ['contract.js', import.meta.resolve('@quality-center/contract/browser')],
+  ['workbench-theme.js', import.meta.resolve('@wgq/workbench-ui/theme')],
+]);
+
+export async function readShellCss() {
+  const sheets = [
+    new URL(import.meta.resolve('@wgq/workbench-ui/tokens.css')),
+    new URL(import.meta.resolve('@wgq/workbench-ui/workbench.css')),
+    new URL('./shell.css', import.meta.url),
+  ];
+  return (await Promise.all(sheets.map(url => readFile(url, 'utf8')))).join('\n');
 }
 
 export function withNavigation(html, pages) {
@@ -25,14 +36,9 @@ export function withNavigation(html, pages) {
   const current = marker.exec(html)?.[1];
   const home = pages.get(current);
   if (!home) return html;
-  const items = [...pages.values()].map(({key, href, label, path = ''}) =>
-    '<a class="wb-item" href="' + esc(href) + '"' + (current === key ? ' aria-current="page"' : '') +
-    ' data-page="' + key + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + path + '</svg>' + esc(label) + '</a>'
+  const items = [...pages.values()].filter(page => page.key !== current).map(({key, href, label}) =>
+    '<a href="' + esc(href) + '" data-page="' + esc(key) + '">' + esc(label) + '</a>'
   ).join('');
-  return html.replace(marker, '<div class="wb" data-current="' + current + '" data-mounted="' + [...pages.keys()].join(' ') +
-    '"><aside class="wb-nav"><div class="wb-nav-inner"><a class="wb-brand" href="' + esc(home.href) +
-    '"><span class="wb-mark" aria-hidden="true">测</span><span><b>测试中心</b><small>质量验证平台</small></span></a>' +
-    '<nav id="wb-menu" class="wb-menu" aria-label="工作台导航"><details class="wb-group" open><summary>' + esc(home.section) +
-    '</summary>' + items + '</details></nav></div></aside><div class="wb-main-shell">')
-    .replace('</body>', '</div></div></body>');
+  return html.replace('href="#overview"', 'href="' + esc(home.href) + '" aria-current="page"')
+    .replace(marker, items ? '<nav class="host-links" aria-label="工作台导航">' + items + '</nav>' : '');
 }

@@ -6,7 +6,7 @@ import metadata from './package.json' with { type:'json' };
 import { readQualityRecords } from '@quality-center/workbench/records';
 import { deliveryFor, projectSnapshot, dependencyInventory, roundKind, roundLabels, scopedSnapshots,
   recordIssues, selectQualityRuns } from '@quality-center/workbench/projection';
-import { businessProtection, businessSummary, regressionPlan } from '@quality-center/workbench/impact';
+import { businessProtection, regressionPlan } from '@quality-center/workbench/impact';
 import { assemblyView, qualityPortfolio, registrationPlan } from '@quality-center/workbench/governance';
 import {remediationBoard} from '@quality-center/workbench/remediation';
 import {dataFreshness, issueTrackingPortfolio} from '@quality-center/workbench/issue-tracking';
@@ -23,7 +23,7 @@ function tool(name, description, keys, required = ['repository']) {
 }
 const tools = [
   tool('quality_remediation','查询当前远程主线的整改分组、关联编排与主线验收，不接受任务写入。',['repository']),
-  tool('quality_projects','按轮次类型列出各仓库的选定快照、缺证项目、巡检缺口数和共享服务。monitor 列主线接入核对，service 列守护进程心跳和巡检执行记录。',['kind'],[]),
+  tool('quality_projects','默认只查远程最新主线。monitoring 给出当前测试结论、通过数和用例变化，missing 单列缺证仓库。monitor 是巡检记录，service 是服务状态。指定 kind 可查询历史。',['kind'],[]),
   tool('quality_plan','查登记缺口和对应轮次的持续巡检结果。可指定 mapping、tests、source 或 dependencies 分组。',[...project,'group']),
   tool('quality_component','按稳定组件 ID 查职责、装配、行为和用例。',[...project,'component'],['repository','component']),
   tool('quality_dependencies','查询项目使用的依赖及其他使用方。可按 npm/name 等键筛选。',[...project,'dependency']),
@@ -47,7 +47,7 @@ async function query(directory, name, args) {
   if (name === 'quality_projects') {
     const kind = args.kind ?? 'mainline';
     const {projects,shared,missing} = qualityPortfolio(records,kind);
-    const tracking = records.work || records.checkouts ? issueTrackingPortfolio(records) : null;
+    const tracking = kind !== 'mainline' && (records.work || records.checkouts) ? issueTrackingPortfolio(records) : null;
     return {
       kind,issues,monitor:records.monitor,service:records.service,capacity:records.capacity,
       ...(tracking ? {
@@ -57,8 +57,9 @@ async function query(directory, name, args) {
         localMainlines: tracking.localMainlines.map(({matchedTest, ...row}) => ({...row, matchedRunId: matchedTest?.snapshot.runId ?? null})),
       } : {}),
       shared,missing,
-      projects:projects.map(({snapshot,audit,patrol,mainline,counts}) => ({...identity(snapshot),mainline,counts,delivery:deliveryFor(snapshot,records),
-        title:snapshot.catalog.title, business:businessSummary(snapshot,records), patrolStatus:patrol.status, findings:audit.findings.filter(f => f.state !== 'resolved').length,
+      projects:projects.map(({snapshot,audit,patrol,mainline,counts,business,monitoring}) => ({...identity(snapshot),mainline,counts,delivery:deliveryFor(snapshot,records),
+        title:snapshot.catalog.title, business, monitoring, patrolStatus:patrol.status,
+        findings:audit.findings.filter(f => f.state !== 'resolved').length,
         components:snapshot.catalog.components.map(c => c.id)})),
     };
   }

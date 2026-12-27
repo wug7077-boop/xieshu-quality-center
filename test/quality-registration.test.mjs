@@ -7,7 +7,7 @@ import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {normalizeSnapshot} from '@quality-center/workbench/records';
 import {registrationPlan} from '@quality-center/workbench/governance';
-import {registrationPanel} from '../packages/quality-center/client/portfolio.js';
+import {caseChangeText,registrationPanel} from '../packages/quality-center/client/portfolio.js';
 
 const file = 'tests/test_temperature.py';
 function sample() {
@@ -198,7 +198,7 @@ test('持续巡检点名整文件退步、未归属范围扩大和撤掉的登�
   assert.equal(patrol().status,'incomplete');
 });
 
-test('巡检命令自动取同仓相邻轮次，新增风险和首次采集退出 1，拒绝混仓及覆盖输出',t=>{
+test('巡检命令识别同仓历史，首次仍有缺口和新增风险退出 1，拒绝混仓及覆盖输出',t=>{
   const {before,after}=patrolRounds();
   const dir=mkdtempSync(join(tmpdir(),'quality-patrol-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
@@ -210,7 +210,9 @@ test('巡检命令自动取同仓相邻轮次，新增风险和首次采集退�
     return result.stdout && JSON.parse(result.stdout);
   };
   writeFileSync(input,JSON.stringify(after));
-  assert.equal(command(['--directory',dir],1).patrol.status,'initial');
+  const initial=command(['--directory',dir],1);
+  assert.equal(initial.patrol.status,'initial');
+  assert.ok(initial.findings>0);
   writeFileSync(old,JSON.stringify(before));
   const same=command(['--directory',dir],0);
   assert.equal(same.previous.runId,'before');
@@ -268,6 +270,8 @@ test('不忽略消失的源码和辅助文件，未登记的可解析文件两�
 test('两轮同一用例 ID 改绑另一选择器时，完整通过证据也需要复核',()=>{
   const {after,patrol}=patrolRounds();
   after.catalog.cases[0].name='TemperatureTests.test_replaced';
-  assert.deepEqual(patrol().reassigned,['negative']);
-  assert.equal(patrol().status,'attention');
+  const result=patrol();
+  assert.deepEqual(result.reassigned,['negative']);
+  assert.equal(result.status,'attention');
+  assert.match(caseChangeText(result.caseChanges), /改名或改绑 1/);
 });

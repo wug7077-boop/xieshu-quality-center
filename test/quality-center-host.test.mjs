@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -83,8 +83,14 @@ test('测试中心路由和导航可独立卸载重装，工作台静态资源�
     const html = await response.text();
     assert.equal(html.match(/href="\/quality\/" aria-current="page"/g)?.length, 1);
     assert.match(html, /测试中心/);
+    assert.match(html,/id="theme-toggle"/);
   };
   await checkPage();
+  const css = await (await fetch(page+'shell.css')).text();
+  const kit = name => readFile(new URL(import.meta.resolve('@wgq/workbench-ui/'+name)), 'utf8');
+  assert.ok(css.startsWith(await kit('tokens.css') + '\n' + await kit('workbench.css')));
+  assert.equal(await (await fetch(page+'workbench-theme.js')).text(),await kit('theme'));
+  assert.equal((await fetch(page+'package.json')).status,404);
   for (const asset of ['shell.css', 'quality.css', 'quality.js', 'interfaces.js', 'contract.js', 'projection.js', 'impact.js', 'tree.js', 'governance.js', 'portfolio.js']) {
     const response = await fetch(page + asset);
     assert.equal(response.status, 200, asset);

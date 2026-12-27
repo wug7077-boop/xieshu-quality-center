@@ -29,7 +29,8 @@
   ],
   "dependencies": {
     "@quality-center/contract": "1.1.0",
-    "@quality-center/runtime": "0.1.0"
+    "@quality-center/runtime": "0.1.0",
+    "@wgq/workbench-ui": "https://codeload.github.com/wuguoqiang0820/workbench-ui-kit/tar.gz/00724b4d15815248072986f591577da896f7a2df"
   },
   "engines": {
     "node": ">=24"

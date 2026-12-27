@@ -9,9 +9,9 @@ import { schemaVersion, validateCatalog, catalogDigest, templates, governanceOf 
 import { evidenceAdapter } from '@quality-center/workbench/evidence';
 import { validateFiles } from '@quality-center/contract/cli';
 import { requireQualityHost } from '@quality-center/runtime/host';
-import { regressionPlan, businessProtection, businessSummary } from '@quality-center/workbench/impact';
+import { regressionPlan, businessProtection } from '@quality-center/workbench/impact';
 import { deliveryFor, isEarlier, previousFor, recordIssues, roundKind, roundLabels } from '@quality-center/workbench/projection';
-import { auditProject, qualityPortfolio, registrationPlan } from '@quality-center/workbench/governance';
+import { auditProject, patrolReport, qualityPortfolio, registrationPlan, reviewSnapshot } from '@quality-center/workbench/governance';
 import { dataFreshness, issueTrackingPortfolio } from '@quality-center/workbench/issue-tracking';
 import { scanProject } from './scan.mjs';
 import { assessmentDigests, normalizeBusinessBaseline, normalizeSnapshot, readQualityRecords } from '@quality-center/workbench/records';
@@ -48,7 +48,7 @@ const usage = [
   'quality-center sync [--registry FILE] [--config FILE] [--mode refresh|collect|retest] [--interval MINUTES] [--retest-after MINUTES] [--directory DIR] [--offline]',
   'quality-center mainline [--root DIR] [--directory DIR] [--offline]',
   'quality-center overview [--kind mainline|development|pr|experiment|legacy|all] [--directory DIR]',
-  'collect 默认采集开发轮次。mainline 核对远端默认分支并保存本机基准。overview 默认只看已核对的主线版本。',
+  'collect 默认采集开发轮次。mainline 核对远端默认分支。overview 只监测远程最新主线，--kind 可查历史记录。',
   'quality-center serve [--directory DIR] [--port 0..65535]（本机只读工作台）',
   'quality-center mcp [--directory DIR]（只读标准输入输出）',
   'quality-center publish [--report FILE [--catalog FILE] [--delivery-digest SHA256]] [--links FILE] [--business FILE] [--experiment FILE] [--shadow FILE] [--verification FILE] [--assessment FILE] [--directory DIR] [--offline]',
@@ -202,9 +202,13 @@ export async function runQualityCli([action, ...args], { host, defaultCenterDir 
     if (values.previous !== undefined && values.directory !== undefined) throw new Error('请选择对照文件或快照目录');
     const {current,previous,issues} = await comparison(values,{center,standalone:action === 'plan' && values.directory === undefined});
     if (action === 'plan') return save(values.output,registrationPlan(current,previous));
-    const {groups,scope,mode,...result} = registrationPlan(current,previous);
-    save(values.output,{...result,mode:'quality-patrol',kind:roundKind(current),issues});
-    if (result.patrol.status !== 'steady' || issues.length) process.exitCode = 1;
+    const review = reviewSnapshot(current,previous);
+    const passed = review.verified.size, total = current.catalog.cases.length;
+    const findings = review.audit.findings.filter(f => f.state !== 'resolved').length;
+    save(values.output,{...patrolReport(current,previous,review),mode:'quality-patrol',
+      kind:roundKind(current),passed,total,findings,issues});
+    const initialPass = review.patrol.status === 'initial' && passed > 0 && passed === total && !findings;
+    if (issues.length || (!initialPass && review.patrol.status !== 'steady')) process.exitCode = 1;
     return;
   }
   if (action === 'ci-merge') {
@@ -256,7 +260,7 @@ export async function runQualityCli([action, ...args], { host, defaultCenterDir 
     if (!Object.hasOwn(roundLabels,kind)) throw new Error('不支持的轮次分类');
     const records = await readQualityRecords(values.directory ?? center);
     const {projects,shared,missing} = qualityPortfolio(records,kind);
-    const tracking = records.work || records.checkouts ? issueTrackingPortfolio(records) : null;
+    const tracking = kind !== 'mainline' && (records.work || records.checkouts) ? issueTrackingPortfolio(records) : null;
     return show({
       kind, issues:records.issues, monitor:records.monitor, service:records.service, capacity:records.capacity,
       ...(tracking ? {
@@ -269,10 +273,10 @@ export async function runQualityCli([action, ...args], { host, defaultCenterDir 
         localMainlines: tracking.localMainlines.map(({matchedTest, ...row}) => ({...row, matchedRunId: matchedTest?.snapshot.runId ?? null})),
       } : {}),
       shared, missing,
-      projects:projects.map(({snapshot,audit,patrol,mainline,counts}) => ({
+      projects:projects.map(({snapshot,audit,patrol,mainline,counts,business,monitoring}) => ({
         repository:snapshot.catalog.repository,runId:snapshot.runId,headSha:snapshot.headSha,
         kind:roundKind(snapshot),branch:snapshot.round?.branch,mainline,counts,delivery:deliveryFor(snapshot,records),
-        startedAt:snapshot.startedAt,business:businessSummary(snapshot,records),components:snapshot.catalog.components.length,cases:snapshot.catalog.cases.length,audit,patrol,
+        startedAt:snapshot.startedAt,business,monitoring,components:snapshot.catalog.components.length,cases:snapshot.catalog.cases.length,audit,patrol,
       })),
     });
   }

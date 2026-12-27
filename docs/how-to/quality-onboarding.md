@@ -29,7 +29,7 @@ node bin/quality-center.mjs overview --directory "$CENTER" --kind all
 1. 用 `quality-center mainline --root DIR` 显式核对本机项目的 GitHub origin。保存远端默认分支、完整提交、仓库及观测时间。默认分支可为 trunk 等任意合法分支。读不到远端时写入不可用状态并返回 1。不会切分支、拉取代码或更新 Git 跟踪引用。
 2. `quality-center collect` 默认采集开发轮次。可指定 `--round development|pr|experiment|mainline`。主线采集前后都核对远端提交和检出状态。CI 分片用原计划，不接受手工分类，汇总归入 PR 验证。外部 v1 报告可携带 `round`，如 `{"kind":"mainline","branch":"trunk","observedAt":"2026-12-01T10:00:00.000Z"}`，核对时间须不早于采集开始。操作者负责核实外部来源，报告不能更新主线指针。无来源的旧报告保留原运行号，归入未分类。
 3. 发布后按[主线采集与核对示例](quality-center.md#远程主线与轮次分类)更新指针。`quality-center overview` 默认仅汇总匹配主线的项目，`missing` 单列缺证项目与原因。用 `--kind mainline|development|pr|experiment|legacy|all` 改变本次查询范围。总览、只读 MCP 和页面不联网核对。旧报告可用 `--kind legacy` 查阅。
-4. 主线自动对照同分支更早的主线轮次。开发和 PR 优先取同仓、匹配当前主线且早于本轮的最近一份回执。没有时只取同类同分支，缺分支时不自动配对。试验和未分类各自在同类同分支内查找。同一开始时间按运行号升序定位。可用 `--previous FILE` 固定同仓较早的其他类别报告。
+4. 主线只与同仓同分支上一个已采集的不同提交自动核对，重跑不会覆盖用例增删提示。没有历史时直接按本轮证据判断。业务基线和 `quality.baseline` 均可选。详见[主线结果和变化检测](quality-sync.md#主线结果和变化检测)。带 `--kind` 的其他类别只供查询，`--previous FILE` 只影响显式报告分析。
 
 ## 多项目持续核对
 
@@ -94,7 +94,7 @@ quality_center_demo collect --output "$sample/before.json"
 quality_center_demo publish --catalog .quality-center/project.json --report "$sample/before.json" --directory "$sample/center" --offline
 ```
 
-打开 `$sample/center/index.html`，选择「全部轮次」。在组件树选择「传感器报文解析」，查看协议、单位、源码和上游「超温检测」。下一轮只修改依赖声明，无需安装新包。
+打开 `$sample/center/index.html`，进入「历史记录」选择「全部轮次」。在组件树选择「传感器报文解析」，查看协议、单位、源码和上游「超温检测」。下一轮只修改依赖声明，无需安装新包。
 
 ```sh
 printf 'ujson==5.11.0\n' > requirements.txt
@@ -191,33 +191,32 @@ node bin/quality-center.mjs enroll --root "$ROOT" --catalog "$BASE" --rules "$RU
 
 ### 按轮次生成登记规划
 
-`discover` 向本地维护者列出源码与候选测试名称。已经采集的项目可从正式报告生成可共享的登记规划。下例的 `RUN`、`PREVIOUS` 是两份同仓报告的路径，`PLAN` 指向尚不存在的文件。首次使用省略 `--previous`。
+`discover` 向本地维护者列出源码与候选测试名称。需要补登记时，可以用本轮正式报告 `RUN` 和快照目录 `CENTER` 生成规划。`PLAN` 指向尚不存在的文件。
 
 ```sh
-node bin/quality-center.mjs plan --report "$RUN" --previous "$PREVIOUS" --output "$PLAN"
+node bin/quality-center.mjs plan --report "$RUN" --directory "$CENTER" --output "$PLAN"
 ```
 
 核对 `groups.mapping` 中的业务预期，按 `groups.tests` 的文件和稳定 ID 查漏登、同名与未通过证据。未登记的测试名称不会进入规划。按 `groups.source` 核实源码与插件归属，再按 `groups.dependencies` 补充依赖的消费组件。动态测试若在干净检出的同轮整文件中唯一通过，单列在 `scope.runtimeSelectorIds`。缺少扫描明细时计数可以为 `null`。选择器盘点不完整时，`scope.missingSelectors` 为 `null`，`scope.knownMissingSelectors` 只列已盘点文件中的已知缺口。结合 `scope.warnings` 复核范围，避免误认问题已关闭。输出可供 Agent 辅助整理，需由项目评审清单变更。
 
 ### 在每次采集后持续巡检
 
-把下面的只读检查放在项目已有的采集或 CI 汇总之后。它不需要常驻进程。保留上一次可信报告，或指定已导入历史数据的目录。两种写法任选一种。
+日常监测使用 [`sync`](quality-sync.md#主线结果和变化检测)。若要在原有采集或 CI 汇总后单独分析报告，可运行以下只读命令，首次使用无需历史。
 
 ```sh
-node bin/quality-center.mjs patrol --report "$RUN" --previous "$PREVIOUS" --output "$RESULT"
-node bin/quality-center.mjs patrol --report "$RUN" --directory "$CENTER"
+node bin/quality-center.mjs patrol --report "$RUN" --directory "$CENTER" --output "$RESULT"
 ```
 
-按仓库从最新到最旧排列，时间相同时按运行号升序。自动对照遵循[轮次接入规则](#轮次接入规则)。显式对照必须是同仓较早的另一轮。目录中的同运行号与本轮内容冲突时拒绝比较。持续巡检不改写输入，不自动发布，不注册定时任务。
+`patrol` 针对传入的报告，不能据此认定它是远程最新主线。自动选择遵循[轮次接入规则](#轮次接入规则)。需要离线复查原结论时可用 `--previous FILE` 替换 `--directory`，指定同仓更早的另一份报告。目录中的同运行号与本轮内容冲突时拒绝比较。
 
 | `patrol.status` | 如何处理 |
 |---|---|
-| `initial` | 第一次盘点。保存这轮，以后可用作对照 |
+| `initial` | 首次盘点。核对本次通过数和待处理项，不将存量算作新增 |
 | `incomplete` | 检出不稳定、旧报告缺摘要或范围不完整。先看 `warnings`，同时处理已知变化 |
 | `attention` | 展开选择器变化、移除登记、退步用例、改绑及新增问题，复查断言和回执 |
 | `steady` | 可比范围内未发现新增风险。存量缺口、未纳入的框架与独立保护仍需分别核实 |
 
-只有 `steady` 且目录读取无异常时退出 0。其他有效巡检结果退出 1，输入错误退出 2。采集与巡检要分别保留退出状态，即使巡检退出 0 也不能覆盖原测试或采集失败。每轮仍由项目按原流程决定何时发布快照。页面、`quality-center overview`、MCP 的 `quality_projects` 和 `quality_plan` 可读取相应结果。选择器摘要保留重复次数，等量变化可能来自改名、替换或新增同名定义。核对具体名称需回到项目本地。
+目录读取无异常时，`steady` 或首次有登记用例、全部通过且无巡检发现的 `initial` 退出 0。`passed`、`total` 和 `findings` 分别给出通过数、登记数和待处理数。其他有效巡检结果退出 1，输入错误退出 2。采集与巡检要分别保留退出状态，即使巡检退出 0 也不能覆盖原测试或采集失败。每轮仍由项目按原流程决定何时发布快照。页面、`quality-center overview`、MCP 的 `quality_projects` 和 `quality_plan` 可读取相应结果。选择器摘要保留重复次数，等量变化可能来自改名、替换或新增同名定义。核对具体名称需回到项目本地。
 
 ### 区分装配与运行
 
@@ -255,7 +254,7 @@ node bin/quality-center.mjs overview --directory "$sample/center" --kind all
 应能同时看到 `local/temperature` 和 `demo/temperature`。每个项目按自己的用例 ID 和运行号保存记录。需要实包核验时参阅[独立适配示例](../../examples/quality/tunnel/README.md)。
 ## 固定业务保护范围
 
-业务基线与项目清单分开版本管理。项目负责人确认哪些功能关键、哪些行为不可退化、业务影响和缺陷来源，Agent 对照清单整理组件、接口和测试定位。参见[业务基线示例](../../examples/quality/tunnel/pilots/tunnel-business.json)。
+项目可按需启用业务保护。缺少业务基线不会阻止主线监测就绪。启用后，业务基线与项目清单分开版本管理。项目负责人确认哪些功能关键、哪些行为不可退化、业务影响和缺陷来源，Agent 对照清单整理组件、接口和测试定位。参见[业务基线示例](../../examples/quality/tunnel/pilots/tunnel-business.json)。
 
 - 顶层固定 `schemaVersion: 1`、`mode: business-baseline`、`repository`、正整数 `version` 和确认资料所依据的完整提交 `sourceSha`。
 - `features` 每项保留稳定 ID、标题、影响、`critical` 或 `important` 级别和非空 `requirements`。每条要求固定行为 ID、行为版本、预期原文、组件、接口和用例 ID。可选 `defect` 对应原缺陷号。无用例时显式给出空数组。
@@ -330,7 +329,7 @@ node "$QUALITY_ROOT/bin/quality-center.mjs" mcp --directory "$sample/center"
 
 | 查询工具 | 输入与结果 |
 |---|---|
-| `quality_projects` | 空对象按主线返回每仓匹配轮次及缺证项目、业务保护摘要和风险、未结巡检数量、组件 ID 与明确的共享服务 |
+| `quality_projects` | 空对象只查远程最新主线，返回 `projects[].monitoring` 的测试结论、通过数与变化摘要，单列缺证项目。其他分类按需查询历史 |
 | `quality_plan` | `repository`，按同仓对照轮次比较登记增减与持续巡检结果，可选 `group` 为 mapping、tests、source 或 dependencies |
 | `quality_component` | `repository` 和 `component`，返回职责、功能、依赖、接口、装配和用例 |
 | `quality_dependencies` | `repository`，可传 `dependency` 如 `pypi/ujson`，列同一依赖的各项目版本与使用方 |

@@ -14,7 +14,7 @@ const stage=task=>task.action==='deliver' && task.status==='completed' ?
 const related=(board,group)=>board.tasks.filter(t=>group.related.includes(t.taskId));
 const tone=route=>route==='repair'?'bad':route==='coverage'?'warn':route==='evidence'?'blue':'';
 const origin=(task,id,label)=>button('taskOrigin',JSON.stringify([id,task.groupId,task.sourceRunId]),label+' · '+id);
-const findText=(params,placeholder)=>'<input type="search" aria-label="'+placeholder+'" placeholder="'+placeholder+
+const findText=(params,placeholder)=>'<input class="wb-input" type="search" aria-label="'+placeholder+'" placeholder="'+placeholder+
   '" value="'+esc(params.get('q'))+'">';
 
 export function previewCommand(repository,groupId,issue) {
@@ -32,7 +32,7 @@ function instructions(draft,busy) {
   const issue=draft.ticket?.match(/^(?:#|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/)?([1-9]\d*)$/)?.[1]??'';
   const delivery=draft.canDeliver ?
     '<h4>委派实施</h4><p>核对同仓已有工单和范围，保留独立审查、CI 和人工合并批准。可直接预览明确的修复任务。</p>'+
-    '<label>同仓工单号<input inputmode="numeric" autocomplete="off" data-task-issue placeholder="填写数字" value="'+esc(issue)+'"></label>'+
+    '<label>同仓工单号<input class="wb-input" inputmode="numeric" autocomplete="off" data-task-issue placeholder="填写数字" value="'+esc(issue)+'"></label>'+
     '<code data-issue-preview aria-live="polite">'+esc(previewCommand(draft.repository,draft.groupId,issue)||'输入工单号后生成预览命令')+'</code>' :
     '<p class="note warn">此组请先'+esc(routes[draft.route])+'。仅可申请只读调查，不能从这里委派改码。</p>';
   return '<details class="task-guide"><summary>如何交给 Agent 办理</summary>'+
@@ -50,7 +50,7 @@ function selectedGroup(board,group) {
     (f.behavior?'<p><strong>'+esc(f.behavior.feature)+' · '+esc(f.behavior.componentIds.join('、'))+'</strong></p><p>预期为 '+esc(f.behavior.expect)+'</p>':'')+
     '<p>'+esc(f.action)+'</p>'+
     button('planFinding',f.id,'查看依据与登记建议 →')+'</li>';
-  return '<article class="surface pad task-detail" aria-label="问题组明细" tabindex="-1">'+
+  return '<article class="wb-card surface pad task-detail" aria-label="问题组明细" tabindex="-1">'+
     '<div class="topline">'+badge(routes[group.route],tone(group.route))+badge(group.findings.length+' 项发现')+'</div>'+
     '<h3>'+esc(group.title)+'</h3><p>'+esc(group.owner||'负责人待确认')+' · '+esc(group.ticket||'未关联工单')+'</p>'+
     (tasks.length?'<div class="flex">'+tasks.map(t=>button('taskProgress',t.taskId,
@@ -95,7 +95,7 @@ function taskRow(t,acceptance,boardPath) {
   const id=/^qc-[0-9a-f]{64}$/.test(t.taskId)?t.taskId:null;
   const link=localLink(boardPath) && id ?
     '<a class="link" href="'+boardPath+'#run='+id+'">在编排看板核对 →</a>':'';
-  return '<article class="surface pad task-row"><div class="topline"><h3>'+esc(title)+
+  return '<article class="wb-card surface pad task-row"><div class="topline"><h3>'+esc(title)+
     (t.pr?' · PR #'+t.pr:'')+'</h3>'+badges+'</div><p><strong>'+esc(t.groupId)+'</strong> · '+t.findingIds.length+' 项</p>'+
     (advice?'<h4>Agent 建议</h4><ul>'+advice+'</ul>':'')+
     (t.action==='deliver'?'<p>'+esc(reason)+'</p>':'<p class="sub">只读调查不触发实施，分析不作为验收结论。</p>')+
@@ -127,12 +127,13 @@ export function remediationPanel(board,params,{historical=false,offline=false,bo
   const blocked=historical || board.status!=='ready';
   const view=params.get('taskView') || (blocked?'progress':'groups');
   const choices=[['groups','待处理分组'],['progress','Agent 进度'],['acceptance','主线验收']];
-  const switcher='<nav class="subtabs task-switch" aria-label="整改办理">'+choices.map(([key,title])=>
-    '<button type="button" data-action="taskView" data-value="'+key+'"'+(key===view?' aria-current="page"':'')+'>'+title+'</button>').join('')+'</nav>';
+  const switcher='<nav class="wb-subtabs task-switch" aria-label="整改办理">'+choices.map(([key,title])=>
+    '<button type="button" class="wb-subtab'+(key===view?' is-active':'')+'" data-action="taskView" data-value="'+key+'"'+
+      (key===view?' aria-current="page"':'')+'>'+title+'</button>').join('')+'</nav>';
   const query=(params.get('q')??'').trim().toLowerCase();
   const notice=blocked ? '<div class="note warn">仅当前已核对的远程主线可生成任务。进度和验收按项目最近一次同步展示。 '+
     (historical ? button('taskLatest','','回到主线办理 →'):'')+'</div>':'';
-  return '<section class="tasks">'+notice+(blocked?'':'<div class="summary">'+
+  return '<section class="tasks">'+notice+(blocked?'':'<div class="wb-hero-grid summary">'+
     stat('待处理发现',board.total,repeat+' 项再次出现')+stat('建议分组',groups.length,'保留每条原始依据')+
     stat('办理中',active,'含待批准的调查与交付')+stat('待复核',due,'已合入或仍有缺口')+'</div>')+
     '<div class="topline task-nav">'+switcher+'<small>'+esc(offline?'离线快照 · ':'')+

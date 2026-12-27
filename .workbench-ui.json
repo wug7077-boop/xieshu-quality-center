@@ -1,0 +1,18 @@
+{
+  "tokens": ["node_modules/@wgq/workbench-ui/tokens.css"],
+  "css": [
+    "node_modules/@wgq/workbench-ui/workbench.css",
+    "packages/quality-center/src/shell.css",
+    "packages/quality-center/client/quality.css"
+  ],
+  "markup": [
+    "packages/quality-center/src/shell.mjs",
+    "packages/quality-center/client/index.html",
+    "packages/quality-center/client/quality.js",
+    "packages/quality-center/client/portfolio.js",
+    "packages/quality-center/client/issue-tracking-ui.js",
+    "packages/quality-center/client/remediation-ui.js"
+  ],
+  "prefix": "wb-",
+  "strictColors": true
+}

@@ -28,7 +28,16 @@ function compareTracked(current, previous, participants, note, unknown) {
 
 // Keep changed evidence, suggested scope and actual pass/fail separate. Both the CLI
 // and the browser use this projection. Edges point from consumer to provider.
-export function regressionPlan(current, previous = null, {component, dependency, contract} = {}) {
+export function regressionPlan(current, previous = null, options = {}) {
+  const plan = impactOf(current, previous, options);
+  // A change-based recommendation needs history. Checking a declared requirement does not.
+  if (!previous && !options.component && !options.dependency && !options.contract) {
+    plan.unknown.unshift('首次采集，尚无同仓对照');
+  }
+  return plan;
+}
+
+function impactOf(current, previous, {component, dependency, contract}) {
   const view = projectSnapshot(current, previous);
   const prior = previous ? projectSnapshot(previous) : null;
   const components = new Map(view.components.map(item => [item.id, item]));
@@ -71,7 +80,6 @@ export function regressionPlan(current, previous = null, {component, dependency,
     if (!ids) throw new Error('未找到接口 ' + contract);
     note(ids, '指定接口 ' + contract);
   }
-  if (!previous && !component && !dependency && !contract) unknown.add('首次采集，尚无同仓对照');
   if (current.dirty || current.checkoutChanged || previous?.dirty || previous?.checkoutChanged) {
     unknown.add('检出不干净或采集期间发生变化，请复核实际受测版本');
   }
@@ -265,7 +273,7 @@ export function businessProtection(current, businessBaselines = [], previous = n
   if (conflict) warnings.push('同仓业务基线版本冲突，无法判定业务保护退化');
   const [baseline] = conflict ? [] : businessBaselines.filter(row=>sameRepository(row.repository,repository)).sort((a,b)=>b.version-a.version);
   if (!baseline) return {...context,baseline:null,summary,risk:'unknown',warnings,retestIds:[],features:[],defects:[]};
-  const plan = regressionPlan(current,previous,options);
+  const plan = impactOf(current,previous,options);
   const evaluate = evaluator(current,baseline), before = previous && evaluator(previous,baseline);
   const features = baseline.features.map(({requirements:rules,...feature}) => {
     const componentIds = unique(rules.flatMap(r=>r.componentIds));
@@ -323,9 +331,8 @@ export function businessProtection(current, businessBaselines = [], previous = n
 }
 
 // readQualityRecords returns runs newest first, including interleaved projects.
-export function businessSummary(snapshot, records) {
+export function businessSummary(snapshot, records, previous = previousFor(snapshot,records)) {
   const {businessBaselines,shadows} = records;
-  const previous = previousFor(snapshot,records);
   const {baseline,summary,risk,previousRunId} = businessProtection(snapshot,businessBaselines,previous,{shadows});
   return {baseline,summary,risk,previousRunId};
 }

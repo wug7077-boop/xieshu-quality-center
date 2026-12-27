@@ -1,19 +1,21 @@
-import {ticketScope} from './projection.js';
+import {repositoryKey,ticketScope} from './projection.js';
 
 // Keep report fields escaped in both the online and the standalone views.
 export const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
   .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 export const when = value => value ? new Date(value).toLocaleString('zh-CN', {hour12: false}) : '未采集';
-export const badge = (text, color = '') => '<span class="badge ' + color + '">' + esc(text) + '</span>';
+const tones = {good:'ok',bad:'err',warn:'warn',blue:'info'};
+export const badge = (text, color = '') => '<span class="badge wb-badge wb-badge-' +
+  (tones[color] ?? 'subtle') + '">' + esc(text) + '</span>';
 export const button = (action, value, text, cls = 'link') => '<button type="button" class="' + cls +
   '" data-action="' + action + '" data-value="' + esc(value) + '">' + esc(text) + '</button>';
-export const select = (key, label, entries, value) => '<label>' + esc(label) + '<select data-key="' + key + '">' +
+export const select = (key, label, entries, value) => '<label>' + esc(label) + '<select class="wb-select" data-key="' + key + '">' +
   entries.map(([id, text]) => '<option value="' + esc(id) + '"' + (id === value ? ' selected' : '') + '>' +
     esc(text) + '</option>').join('') + '</select></label>';
 export const empty = text => '<div class="surface empty">' + esc(text) + '</div>';
-export const table = (headers, body, stack = false) => '<div class="surface scroll' +
-  (stack ? ' stack' : '') + '"><table><thead><tr>' +
-  headers.map(title => '<th>' + esc(title) + '</th>').join('') + '</tr></thead><tbody>' +
+export const table = (headers, body, stack = false) => '<div class="surface scroll wb-table-wrap' +
+  (stack ? ' stack' : body.length > 12 ? ' wb-scroll-table' : '') + '"><table class="wb-table"><thead><tr>' +
+  headers.map(title => '<th scope="col">' + esc(title) + '</th>').join('') + '</tr></thead><tbody>' +
   body.map(cols => '<tr>' + cols.map((cell, index) => '<td' +
     (stack ? ' data-label="' + esc(headers[index]) + '"' : '') + '>' + cell + '</td>').join('') + '</tr>').join('') +
   '</tbody></table></div>';
@@ -23,27 +25,31 @@ export const runLabel = row => (row.catalog?.version ? '产品版本 ' + row.cat
 export const toolbar = (heading, controls = '') => '<div class="toolbar"><h2>' + esc(heading) + '</h2><div class="flex">' +
   controls + '</div></div>';
 
-export const stat = (title, figure, hint) => '<div class="stat"><span class="sub">' + esc(title) + '</span><strong>' +
-  esc(figure) + '</strong><small>' + esc(hint) + '</small></div>';
+export const stat = (title, figure, hint, tone = 'info') => '<div class="wb-hero-card">' +
+  '<div class="wb-hero-top"><span class="wb-hero-label">' + esc(title) + '</span>' +
+  '<span aria-hidden="true" class="wb-dot is-' + tone + '"></span></div>' +
+  '<div class="wb-hero-val"><strong>' + esc(figure) + '</strong></div>' +
+  '<span class="wb-hero-sub">' + esc(hint) + '</span></div>';
 
 export const tabs = {
   overview:'全部项目', business:'保护概览', features:'功能用例', tree:'项目全景', components:'组件矩阵',
-  services:'接口与装配', dependencies:'依赖影响', audit:'质量巡检', plan:'登记规划', remediation:'整改任务', history:'版本变化', baseline:'基线试验',
+  services:'接口与装配', dependencies:'依赖影响', audit:'质量巡检', plan:'登记规划', remediation:'整改任务', history:'变化明细', baseline:'基线试验',
 };
 const sections = [
-  ['质量总览',['overview']], ['业务保护',['business','features']],
+  ['质量总览',['overview']], ['功能测试',['features','business']],
   ['组件质量',['tree','components','services','dependencies']],
   ['巡检整改',['audit','plan','remediation']], ['验证记录',['history','baseline']],
 ];
 
-export function navigation(tab) {
+export function navigation(tab, modes = '') {
   const [,pages] = sections.find(([,keys]) => keys.includes(tab));
-  const entry = (key,label,active) => '<button type="button" data-action="tab" data-value="' + key + '"' +
+  const entry = (key,label,active,style) => '<button type="button" class="' + style +
+    (active ? ' is-active' : '') + '" data-action="tab" data-value="' + key + '"' +
     (active ? ' aria-current="page"' : '') + '>' + label + '</button>';
-  return '<nav class="tabs" aria-label="测试中心导航">' +
-    sections.map(([title,keys]) => entry(keys[0],title,keys === pages)).join('') + '</nav>' +
-    (pages.length === 1 ? '' : '<nav class="subtabs" aria-label="组内视图">' +
-      pages.map(key => entry(key,tabs[key],tab === key)).join('') + '</nav>');
+  return '<div class="wb-topbar"><nav class="wb-seg-tabs" aria-label="测试中心导航">' +
+    sections.map(([title,keys]) => entry(keys[0],title,keys === pages,'wb-seg-tab')).join('') + '</nav>' + modes + '</div>' +
+    (pages.length === 1 ? '' : '<nav class="wb-subtabs" aria-label="组内视图">' +
+      pages.map(key => entry(key,tabs[key],tab === key,'wb-subtab')).join('') + '</nav>');
 }
 
 // Only fixed same-origin paths from the host are accepted. The UI appends its own query.
@@ -71,13 +77,20 @@ const patrolStatus = {
   attention:['发现变化，需复核','warn'], steady:['可比范围内无新增风险','good'],
 };
 
+export function caseChangeText(changes) {
+  if (changes === null) return '首次盘点，按当前回执判断';
+  if (!changes) return '';
+  const {added,removed,reassigned,regressions} = changes;
+  return '新增 ' + added + ' · 删除 ' + removed + ' · 改名或改绑 ' + reassigned + ' · 失去通过证据 ' + regressions;
+}
+
 const businessRisk = {
   high:['高风险','bad'], review:['需复核','warn'], none:['业务基线内已验证','good'], unknown:['风险待确认','warn'],
 };
 const criticalFigure = summary => summary.critical ? summary.criticalPassed + ' / ' + summary.critical : '未指定关键功能';
 
 function businessEntry(target,business) {
-  if (!business?.baseline) return button('portfolioBusiness',target,'业务保护 · 未接入或不可用 →');
+  if (!business?.baseline) return button('portfolioBusiness',target,'可选 · 未接入 →');
   return button('portfolioBusiness',target,'业务保护 · ' + criticalFigure(business.summary) + ' →') +
     '<p>' + badge(...businessRisk[business.risk]) + '</p>';
 }
@@ -111,9 +124,9 @@ export function mainlineNote(mainline) {
 }
 
 function availableRounds(repository, counts, labels, historical) {
+  if (historical) return counts.mainline ? button('roundHistory',repository,'主线历史 · ' + counts.mainline,'toggle') : '';
   return Object.keys(labels).filter(key => counts[key]).map(key =>
-    key === 'mainline' && historical ? button('roundHistory',repository,'主线历史 · ' + counts[key],'toggle') :
-      button('roundProject',JSON.stringify([repository,key]),labels[key] + ' · ' + counts[key],'toggle')).join('');
+    button('roundProject',JSON.stringify([repository,key]),labels[key] + ' · ' + counts[key],'toggle')).join('');
 }
 
 export function missingRound(repository, choice, labels) {
@@ -122,7 +135,7 @@ export function missingRound(repository, choice, labels) {
   const reason = invalid ? '找不到该轮回执，或轮次类别与链接不符。' :
     kind === 'mainline' ? missingReason[status] : '暂时没有“' + labels[kind] + '”轮次。';
   const actions = availableRounds(repository, counts, labels, kind === 'mainline' && !invalid);
-  return '<section class="surface pad no-round"><h3>' + esc(reason) + '</h3>' +
+  return '<section class="wb-card surface pad no-round"><h3>' + esc(reason) + '</h3>' +
     (mainline ? '<p>' + mainlineNote(mainline) + '</p>' : '') +
     (kind === 'mainline' && !invalid && status !== 'local' ?
       '<p>请在可信检出中核对远程默认分支，采集并发布对应提交的回执。</p>' +
@@ -144,9 +157,18 @@ const monitorStates={
   incomplete:['记录不完整','检查损坏、重复或缺失的回执。'],
   failed:['验证失败','查看失败用例及业务影响。'],
   error:['巡检出错','检查检出、运行环境与快照目录。'],
-  review:['待复核','检查登记缺口、业务保护和巡检范围。'],
+  review:['待复核','检查用例变化、未通过项和巡检证据。'],
   ready:['已就绪','本轮巡检未发现待处理项。'],
 };
+
+// A changed test binding can require review even after all audit findings close.
+function monitorLabel(row, patrol) {
+  if (row.status === 'review' && row.findings === 0 && row.total && row.passed === row.total) {
+    if (patrol?.status === 'attention') return '变化需复核';
+    if (patrol?.status === 'incomplete') return '变化证据不全';
+  }
+  return monitorStates[row.status][0];
+}
 
 export function capacityNotice(capacity) {
   if (!capacity) return '';
@@ -202,46 +224,62 @@ export function servicePanel(service,offline=false,changed=false) {
       '</details>':'')+'</section>';
 }
 
-export function monitorPanel(monitor,available=new Set(),resident=false) {
+const passedCount = snapshot => (snapshot.files ?? []).filter(file => file.success)
+  .flatMap(file => file.results).filter(r => r.status === 'pass').length;
+
+export function monitorPanel(monitor,available=new Map(),resident=false) {
   if (!monitor) return '';
   if (monitor.invalid) return '<div class="note warn">巡检摘要不可用，请检查本地存档。各轮测试原件仍可单独查询。</div>';
   const {attempt,history,nextDueAt}=monitor;
-  const projects=attempt?.projects ?? monitor.projects;
   const last=attempt ?? history[0];
+  // A standalone mainline refresh or a new report can supersede the last
+  // monitor pass. Keep its archived totals, never its old green badge.
+  const projects=(attempt?.projects ?? monitor.projects).map(row=>{
+    if (row.total===undefined) return row;
+    const {snapshot:current,monitoring}=available.get(repositoryKey(row.repository)) ?? {};
+    if (current && current.headSha===row.headSha &&
+        (row.runId ? current.runId===row.runId : current.startedAt<=(attempt?.attemptedAt ?? last.finishedAt)) &&
+        current.catalog.cases.length===row.total && (monitoring?.passed ?? passedCount(current))===row.passed) {
+      return {...row,...monitoring};
+    }
+    return {repository:row.repository,access:row.access,status:'stale'};
+  });
   const outcome=attempt ? when(attempt.attemptedAt)+' 本轮未完成' : when(last.finishedAt)+' 完成';
   const overdue=nextDueAt && Date.now()>Date.parse(nextDueAt);
   const modes={refresh:'只读核对',collect:'按需采集',retest:'强制复测'};
   const timing=nextDueAt ? (overdue?'已到期，尚无更新 · ':'预计下轮 ')+when(nextDueAt) : '单次运行';
   const delta=row=>row.previousStatus && row.previousStatus!==row.status;
   const detail=row=>{
-    const [label,help]=monitorStates[row.status];
+    const label=monitorLabel(row,available.get(repositoryKey(row.repository))?.patrol);
+    const help=monitorStates[row.status][1];
     const prior=delta(row)?monitorStates[row.previousStatus][0]+' → ':'';
     const access={'observe-only':'只读核对',configured:'已配清单',none:'未执行'}[row.access];
     const action={reused:'复用回执',collected:'新采集',checked:'核对回执'}[row.action];
-    const note=row.status==='review' && row.baseline===false?'缺业务基线，请确认关键功能和预期。':help;
-    const n=row.total===undefined?'':row.passed+' / '+row.total+' 通过 · '+row.findings+' 项待处理';
-    const link=row.access!=='none' && available.has(row.repository) ?
+    const note=caseChangeText(row.caseChanges);
+    const n=row.total===undefined?'':row.passed+' / '+row.total+' 通过'+(row.findings?' · '+row.findings+' 项待处理':'');
+    const link=row.access!=='none' && available.has(repositoryKey(row.repository)) ?
       button('roundProject',JSON.stringify([row.repository,'mainline']),'查看当前主线 →'):'';
     return '<article class="monitor-project" data-state="'+row.status+'" data-changed="'+Boolean(delta(row))+'">'+
       '<div><strong>'+esc(row.repository)+'</strong><small>'+esc([access,action,row.headSha?.slice(0,9)].filter(Boolean).join(' · '))+'</small></div>'+
       '<div>'+badge(prior+label,row.status==='ready'?'good':(['failed','error'].includes(row.status)?'bad':'warn'))+
-      '<small>'+esc(n)+'</small></div><div>'+esc(note)+' '+link+'</div></article>';
+      '<small>'+esc(n)+'</small></div><div>'+esc(note || help)+' '+link+'</div></article>';
   };
   const ordered=[...projects].sort((a,b)=>Number(a.status==='ready')-Number(b.status==='ready'));
-  const choices=[['all','全部项目 · '+last.total],['pending','待处理 · '+(last.total-last.ready)],['changed','状态变化 · '+last.changed]];
+  const choices=[['all','全部项目 · '+last.total],['pending','待处理 · '+projects.filter(row=>row.status!=='ready').length],
+    ['changed','状态变化 · '+projects.filter(delta).length]];
   const active=projects.filter(row=>row.status!=='inactive');
   const scope=last.managed ? '名册内 '+active.length+' 个活跃项目'+
     (active.length<projects.length?' · 已停管或未登记 '+(projects.length-active.length)+' 个':'') : '仅核对本机配置';
-  const filter='<select aria-label="巡检筛选" data-monitor-filter>'+choices.map(([key,title])=>
+  const filter='<select class="wb-select" aria-label="巡检筛选" data-monitor-filter>'+choices.map(([key,title])=>
     '<option value="'+key+'">'+title+'</option>').join('')+'</select>';
-  return '<section class="surface monitor"><div class="topline"><h3>接入与持续巡检</h3>'+filter+'</div>'+
+  return '<section class="wb-card surface monitor"><div class="wb-card-head"><h3>接入与持续巡检</h3>'+filter+'</div>'+
     '<p>'+esc([scope,modes[last.mode],outcome].join(' · '))+' '+
     (resident && !nextDueAt ? '' : badge(timing,overdue?'warn':''))+'</p>'+
     (attempt?'<p class="note warn">以下为本次尝试的逐仓结果。最近完整巡检 · '+
       (history.length ? esc(when(history[0].finishedAt)) : '暂无')+'</p>':'')+
-    '<p>上轮结果 · 已配清单 '+projects.filter(row=>row.access==='configured').length+' · 仅观察 '+
+    '<p>已配清单 '+projects.filter(row=>row.access==='configured').length+' · 仅观察 '+
     projects.filter(row=>row.access==='observe-only').length+' · 未执行 '+projects.filter(row=>row.access==='none').length+
-    '。巡检历史独立于下方的测试回执。</p>'+
+    '。巡检历史与测试回执分开记录。</p>'+
     ordered.map(detail).join('')+'<p data-monitor-empty'+(projects.length?' hidden':'')+'>当前范围没有项目。</p>'+
     '<details><summary>最近 '+history.length+' 轮巡检记录</summary>'+
     table(['完成时间','方式','就绪 / 核对','失败或出错','状态变化'],history.map(h=>[esc(when(h.finishedAt)),modes[h.mode],
@@ -259,17 +297,25 @@ export function overviewPanel({projects, shared, missing = [], kind, labels, mon
         '</details>' : '') + '</div>';
   };
   const total = count => projects.reduce((sum, project) => sum + count(project), 0);
-  const passed = snapshot => (snapshot.files ?? []).filter(file => file.success).flatMap(file => file.results).filter(r => r.status === 'pass').length;
+  const available = new Map([...missing.map(m=>[repositoryKey(m.repository),null]),
+    ...projects.map(p=>[repositoryKey(p.snapshot.catalog.repository),p])]);
   const pending = projects.flatMap(({audit}) => outstanding(audit));
   const main = kind === 'mainline';
   const chosen = labels?.[kind];
+  const checking = projects.filter(p => ['attention','incomplete'].includes(p.patrol?.status)).length;
+  const businessEnabled = projects.some(p => p.business?.baseline);
+  const passed = total(p => p.monitoring?.passed ?? passedCount(p.snapshot));
+  const registered = total(p => p.snapshot.catalog.cases.length);
+  const signal = needsReview => !projects.length ? 'subtle' : needsReview ? 'warn' : 'ok';
   const cards = stat(main ? '已取得主线回执' : '有对应轮次的项目', projects.length + ' / ' + (projects.length + missing.length),
       projects.length ? total(p => p.snapshot.catalog.components.length) + ' 个登记组件' : '暂无可评估的轮次') +
-    stat('用例通过', projects.length ? total(p => passed(p.snapshot)) + ' / ' + total(p => p.snapshot.catalog.cases.length) : '—',
-      main ? '仅统计已核对的主线提交' : '每仓按所选范围取最近一轮') +
+    stat('用例通过', projects.length ? passed + ' / ' + registered : '—',
+      main ? '仅统计已核对的主线提交' : '每仓按所选范围取最近一轮', registered ? signal(passed !== registered) : 'subtle') +
     stat('待处理项', projects.length ? pending.length : '—', projects.length ?
-      '其中 ' + pending.filter(f => f.state === 'tracked').length + ' 项已跟踪' : '暂无可评估的轮次') +
-    stat('共享接口', projects.length ? shared.length : '—', '按共享标识关联项目');
+      (pending.length ? '其中 ' + pending.filter(f => f.state === 'tracked').length + ' 项已跟踪' : '本轮没有需要整改的巡检项') :
+      '暂无可评估的轮次', signal(pending.length)) +
+    (main ? stat('变化待复核',projects.length ? checking + ' 个项目' : '—','同一提交的重跑只计最新结果', signal(checking)) :
+      stat('共享接口', projects.length ? shared.length : '—', '按共享标识关联项目'));
   const gaps = missing.length ? '<section class="surface no-round"><div class="topline"><h3>' +
     (main ? '缺少主线证据' : '缺少所选类别的回执') + ' · ' + missing.length +
     ' 个项目</h3><small>以下项目未计入用例和巡检统计</small></div>' +
@@ -283,35 +329,45 @@ export function overviewPanel({projects, shared, missing = [], kind, labels, mon
   for (const project of [...projects,...missing]) {
     for (const [key,n] of Object.entries(project.counts ?? {})) counts[key] = (counts[key] ?? 0) + n;
   }
-  const intro = toolbar('跨项目质量总览',labels ? roundSelect(labels,kind,counts) : '') +
-    '<p>' + (main ? '按最近一次核对的远程默认分支提交汇总，缺少回执的项目单列。' :
+  const intro = toolbar('跨项目质量总览',!main && labels ? roundSelect(labels,kind,counts) : '') +
+    '<p>' + (main ? '只统计已核对的远程最新主线，缺少回执的项目单列。' :
       esc(chosen ?? '项目记录') + ' · 每仓取范围内最近一轮，仅供对照。') +
-    '分类数量包含历史轮次。业务保护按各仓当前业务基线评估。</p><div class="summary global">' + cards + '</div>' +
-    capacityNotice(capacity)+(main ? servicePanel(service,offline,changed)+monitorPanel(monitor,new Set([...runs.keys(),...missing.map(m=>m.repository)]),Boolean(service)) : '');
-  if (!projects.length) return intro + gaps;
-  return intro +
-    table(['项目与轮次','项目模板','登记组件','通过 / 登记用例','关键功能验证','巡检分类','待处理项'], projects.map(({snapshot, audit, patrol, business, roundLabel, mainline, remediation}) => {
+    '</p><div class="wb-hero-grid summary global">' + cards + '</div>' +
+    capacityNotice(capacity);
+  const serviceInfo = main ? servicePanel(service,offline,changed) : '';
+  const monitoringInfo = main ? monitorPanel(monitor,available,Boolean(service)) : '';
+  if (!projects.length) return intro + gaps + serviceInfo + monitoringInfo;
+  const priority = service || changed || monitor?.attempt || monitor?.invalid;
+  return intro + (priority ? serviceInfo + monitoringInfo : '') +
+    '<section class="project-summary" aria-label="项目回执">' +
+    table(['项目与提交','登记组件','通过 / 登记用例',...(businessEnabled ? ['关键功能验证'] : []),'巡检分类','待处理项'], projects.map(({snapshot, audit, patrol, business, monitoring, roundLabel, mainline, remediation}) => {
       const {repository, components, cases} = snapshot.catalog;
       const target = JSON.stringify([repository,snapshot.runId]);
       const pending = outstanding(audit);
       const count = status => audit.categories.filter(c => c.status === status).length;
       return [
-        button('portfolioRun', target, repository + ' · 巡检整改 →') +
-          '<p>' + (roundLabel ? badge(roundLabel,'blue') + ' ' : '') + esc(runLabel(snapshot)) + '</p>' +
+        button('portfolioRun', target, repository + ' →') +
+          '<p>' + (monitoring ? badge(monitorLabel(monitoring,patrol),
+            {ready:'good',failed:'bad',review:'warn'}[monitoring.status]) + ' ' :
+            roundLabel ? badge(roundLabel,'blue') + ' ' : '') + esc(runLabel(snapshot)) + '</p>' +
           (main && mainline ? '<p>' + mainlineNote(mainline) + '</p>' : '') +
           (snapshot.dirty || snapshot.checkoutChanged ? badge('检出有变化', 'warn') : ''),
-        esc(audit.templates.join(' · ') || '未登记'), components.length,
-        passed(snapshot) + ' / ' + cases.length +
+        components.length + '<p>' + esc(audit.templates.join(' · ') || '模板未登记') + '</p>',
+        '<strong>' + (monitoring?.passed ?? passedCount(snapshot)) + ' / ' + cases.length + '</strong>' +
+          (patrol?.caseChanges ? '<p>' + esc(caseChangeText(patrol.caseChanges)) + '</p>' : '') +
           (snapshot.files?.some(file => !file.success) ? '<p>' + badge('运行文件失败', 'bad') + '</p>' : ''),
-        businessEntry(target,business),
-        badge(count('review') + ' 需复核', count('review') ? 'warn' : '') + ' ' + badge(count('unknown') + ' 待取证') +
+        ...(businessEnabled ? [businessEntry(target,business)] : []),
+        (count('ok') && !count('review') && !count('unknown') ?
+          badge(count('ok') + ' 类已核对','good') : badge(count('review') + ' 需复核', count('review') ? 'warn' : '') +
+          ' ' + badge(count('unknown') + ' 待取证')) +
           (patrol ? '<p>' + button('portfolioPlan',target,patrolStatus[patrol.status][0] + ' →') + '</p>' : ''),
         badge(pending.length + ' 项', pending.length ? 'warn' : '') +
-          '<p>其中 ' + pending.filter(f => f.state === 'tracked').length + ' 项已跟踪</p>' +
+          (pending.length ? '<p>其中 ' + pending.filter(f => f.state === 'tracked').length + ' 项已跟踪</p>' : '') +
           (main && remediation ? button('portfolioTasks',target,remediation.groups+' 组整改建议 →')+
             (remediation.partial?'<p>进度待核对</p>':remediation.checkedAt?'<p>办理中 '+remediation.active+' 个任务</p>':'') : ''),
       ];
-    }), true) + gaps + toolbar('共享接口影响') + '<p>仅按清单中明确登记的共享标识汇总。点击组件查看本仓详情，展开消费方可查看直接和间接关联的用例。版本差异需另行核对兼容性。</p>' +
+    }), true) + '</section>' + gaps + (priority ? '' : serviceInfo + monitoringInfo) +
+    toolbar('共享接口影响') + (shared.length ? '<p>仅按清单中明确登记的共享标识汇总。点击组件查看本仓详情，展开消费方可查看直接和间接关联的用例。版本差异需另行核对兼容性。</p>' : '') +
     (shared.length ? '<section class="surface">' + shared.map(item => '<div class="detail">' +
       relation(item.providers.map(endpoint).join(''), '<strong>' + esc(item.key) + '</strong>',
         item.consumers.map(endpoint).join('')) + '</div>').join('') + '</section>'
@@ -333,7 +389,7 @@ export function auditPanel(audit, params, previous = null) {
     [f.subject, f.id, f.message, f.action, f.owner, f.ticket].join(' ').toLowerCase().includes(query))
     .sort((a,b) => order(a) - order(b));
   const status = select('finding', '跟踪状态', [['', '全部状态'], ...Object.entries(findingState)], state ?? '');
-  const search = '<input type="search" aria-label="搜索巡检记录" placeholder="查问题、负责人或工单" value="' +
+  const search = '<input class="wb-input" type="search" aria-label="搜索巡检记录" placeholder="查问题、负责人或工单" value="' +
     esc(params.get('q')) + '">';
   const one = shown.length === 1 && shown[0].state !== 'resolved' ? shown[0].id : '';
   return toolbar('本轮质量巡检', button('tab','remediation','查看整改任务','toggle') +
@@ -341,11 +397,11 @@ export function auditPanel(audit, params, previous = null) {
     '<details class="surface audit-scope"><summary>巡检分类与扫描范围 · ' +
     esc(scope.framework ?? '框架未登记') + (scope.warnings?.length ? ' · ' + badge(scope.warnings.length + ' 条范围提示','warn') : '') +
     '</summary><p>项目模板 · ' + esc(templates.join(' · ') || '未登记') + '　' +
-    (previous ? '对照轮次 · ' + esc(runLabel(previous)) : '无对照轮次，仅看现有问题。') + '</p>' +
+    (previous ? '上次记录 · ' + esc(runLabel(previous)) : '首次盘点，按本次证据核对。') + '</p>' +
     (scope.warnings ?? []).map(message => '<p class="note warn">' + esc(message) + '</p>').join('') +
     '<p>实际环境 · ' + esc(scope.observedRuntime ?? '运行环境待取证') + '</p>' +
     '<p>要求的环境 · ' + esc(scope.runtime ?? '未登记') + '　工程规则 · ' +
-    esc(scope.rules?.join('、') || '未登记') + '　基线入口 · ' + esc(scope.baseline ?? '未登记') + '</p>' +
+    esc(scope.rules?.join('、') || '未登记') + (scope.baseline ? '　基线入口 · ' + esc(scope.baseline) : '') + '</p>' +
     '<p>巡检核对清单和文件，规则执行及独立保护结果另行取证。' + (scope.truncated ? '扫描不完整。' : '') + '</p>' +
     [['source','源码',scope.sourceCount],['tests','测试',scope.testCount]].map(([id,title,count]) =>
       '<details><summary>' + title + '文件 · ' + (count ?? '未盘点') + '　未关联候选 · ' +
@@ -378,7 +434,7 @@ export function auditPanel(audit, params, previous = null) {
         (f.state === 'resolved' ? '请复核对照轮次的记录' : esc(f.action)) +
         (followUp ? '<p>' + esc(followUp) + '</p>' : '') + '</div>' +
         (f.state === 'resolved' ? '' : button('planFinding',f.id,'准备整改 →','toggle')) + '</div>';
-    }).join('') + '</section>' : empty('本轮没有符合条件的巡检记录。'));
+    }).join('') + '</section>' : empty(findings.length ? '没有符合筛选条件的巡检记录。' : '本轮没有需要整改的巡检项。'));
 }
 
 const runtimeStatus = {loaded: '已加载', failed: '加载失败', unloaded: '已卸载', unknown: '待验证'};
@@ -428,7 +484,7 @@ export function draftPanel(draft) {
   const back = button('backToAudit','','返回巡检结果');
   if (!draft) return '<div class="note warn">本轮没有该待处理问题，无法准备整改。 ' + back + '</div>';
   const {finding:f,evidence} = draft;
-  return '<section class="surface pad draft"><div class="topline"><h2>准备整改 · ' + esc(f.message) +
+  return '<section class="wb-card surface pad draft"><div class="topline"><h2>准备整改 · ' + esc(f.message) +
     '</h2>' + back + '</div><p>' + esc([draft.repository,short(draft.headSha),f.id].join(' · ')) +
     '</p><p>依据　' + esc(f.subject) + (evidence.inventory ? '（共 ' + evidence.inventory.length + ' 个文件）' : '') +
     '</p><p>建议　' + esc(f.action) + '</p>' +
@@ -461,14 +517,14 @@ function patrolDetails({files,regressions,reassigned = [],newFindings,addedGaps}
   const summary = [
     ['测试文件变化',files.length],['同数变化',files.filter(sameCountChange).length],
     ['缺口扩大文件',moreGaps.length],['用例退步',regressions.length],
-    ['已移除登记',removed.length],['新增巡检项',newFindings.length],['选择器改绑',reassigned.length],
+    ['已移除登记',removed.length],['新增巡检项',newFindings.length],['用例改名或改绑',reassigned.length],
     ['新增未关联项',gaps.reduce((n,[,items]) => n + items.length,0)],
   ].filter(([,n]) => n).map(([title,n]) => title + ' ' + n).join(' · ');
   if (!summary) return '';
   const list = (label,items) => items.length ? '<p>' + label + '　<code>' + esc(items.join('、')) + '</code></p>' : '';
   return '<details><summary>' + esc(summary) + '</summary><div class="patrol-changes">' +
     (regressions.length ? '<p>对照轮次通过，本轮未取得完整通过证据　' + registrationCases(regressions) + '</p>' : '') +
-    (reassigned.length ? '<p>相同 ID 改绑选择器　' + registrationCases(reassigned) + '</p>' : '') +
+    (reassigned.length ? '<p>相同 ID 的测试文件、名称、级别或关联行为变化　' + registrationCases(reassigned) + '</p>' : '') +
     list('已移除登记',removed) + list('新增巡检项',newFindings) +
     gaps.map(([label,items]) => list(label + ' ' + items.length,items)).join('') +
     (files.length ? patrolFiles(files) : '') + '</div></details>';
@@ -477,10 +533,10 @@ function patrolDetails({files,regressions,reassigned = [],newFindings,addedGaps}
 function patrolPanel({patrol,previous,changes},growth) {
   const heading = '<div class="registration-growth"><strong>' + esc(growth) + '</strong>' +
     (changes ? button('tab','history','查看登记变化 →') : '') + '</div>';
-  if (!patrol) return '<div class="surface pad">' + heading + '</div>';
+  if (!patrol) return '<div class="wb-card surface pad">' + heading + '</div>';
   const [label,tone] = patrolStatus[patrol.status];
-  return '<section class="surface pad registration-patrol"><div class="flex"><h3>持续巡检</h3>' + badge(label,tone) +
-    (previous ? '<small>对照轮次 ' + esc(previous.runId) + '</small>' : '') + '</div>' + heading +
+  return '<section class="wb-card surface pad registration-patrol"><div class="flex"><h3>持续巡检</h3>' + badge(label,tone) +
+    (previous ? '<small>上次记录 ' + esc(short(previous.headSha)) + ' · ' + esc(previous.runId) + '</small>' : '') + '</div>' + heading +
     (previous && changes ? patrolDetails(patrol,changes.cases.removed) : '') + '</section>';
 }
 
@@ -504,7 +560,7 @@ export function registrationPanel(plan,params,draft) {
   const page = Math.min(pages,Math.max(1,Number.parseInt(params.get('page'),10) || 1));
   const selectedRows = rows.slice((page-1)*size,page*size);
   const growth = changes ? [['components','组件'],['behaviors','行为'],['cases','用例']].map(([k,title]) =>
-    title + ' +' + changes[k].added.length + ' / −' + changes[k].removed.length).join('　') : '首次查看或未选对照轮次，仅列已有登记。';
+    title + ' +' + changes[k].added.length + ' / −' + changes[k].removed.length).join('　') : '首次盘点，仅列已有登记。';
   const cards = keys.map(k => {
     const unknown = (k === 'source' && scope.sourceCount == null) || (k === 'tests' && scope.testCount == null);
     const count = unknown ? '待盘点' : groups[k].length;
@@ -523,7 +579,7 @@ export function registrationPanel(plan,params,draft) {
     '生成待评审草案。草案含未登记测试名，请勿上传。</p>' +
     '<div class="audit-grid registration-groups" role="group" aria-label="选择登记范围">' + cards + '</div>' +
     toolbar(registrationGroups[group][0] + (paths ? ' · 当前问题范围' : '') + ' · ' + rows.length,
-      '<input type="search" aria-label="搜索登记候选" placeholder="按名称、文件或 ID 搜索" value="' + esc(params.get('q')) + '">') +
+      '<input class="wb-input" type="search" aria-label="搜索登记候选" placeholder="按名称、文件或 ID 搜索" value="' + esc(params.get('q')) + '">') +
     '<p>' + esc(registrationGroups[group][1]) + '</p>';
   const confirmed = scope.runtimeSelectorIds.filter(id => id.toLowerCase().includes(query));
   const groupInfo = group === 'tests' && confirmed.length ?
@@ -638,7 +694,7 @@ export function ruleLinksPanel(report,row,params,path) {
   const rules = row.rules.filter(r=>selected.some(rule=>rule.id === r.id));
   const tickets = row.tickets.filter(t=>rules.some(rule=>t.ruleIds.includes(rule.id)))
     .map(t=>ticketScope(t,rules));
-  return '<details class="surface pad business-source"' + (params.has('rule') ? ' open' : '') +
+  return '<details class="wb-card surface pad business-source"' + (params.has('rule') ? ' open' : '') +
     '><summary>治理规则与整改工单 · ' + selected.length + ' 条规则 · ' + tickets.length + ' 张工单</summary>' +
     '<p>治理模板 ' + esc(row.binding.template) + ' · 修订 ' + row.binding.revision + ' · 业务基线 v' +
     row.baseline.version + ' · 运行号 ' + esc(row.runId) + '</p>' +
@@ -659,7 +715,7 @@ function businessWarnings(warnings) {
 function businessSummary({summary:s,previousRunId}) {
   const ratio = s.critical ? Math.round(s.criticalPassed * 100 / s.critical) + '% · 已验证 / 基线内关键功能' : '未指定关键功能';
   return '<details class="business-summary"><summary>关键功能 · ' + esc(criticalFigure(s)) +
-    '　失败 ' + s.failed + '　缺保护 ' + s.gap + '　查看统计</summary><div class="summary">' +
+    '　失败 ' + s.failed + '　缺保护 ' + s.gap + '　查看统计</summary><div class="wb-hero-grid summary">' +
     stat('关键功能已验证',s.critical ? criticalFigure(s) : '—',ratio) +
     stat('变更或异常涉及',s.affected,previousRunId ? '涉及变更或执行异常的功能数' : '暂无对照轮次，按本轮证据判断') +
     stat('验证失败',s.failed,previousRunId ? '其中退化 ' + s.regressed + ' 项' : '缺少对照，无法判断退化') +
@@ -777,7 +833,7 @@ function businessFeatures(report,catalog,params) {
   };
   const controls = (selected ? button('businessDefect','','清除缺陷筛选 ' + selected + ' ×','chip') : '') +
     select('businessFilter','筛选功能',options,filter) +
-    '<input type="search" aria-label="搜索业务功能" placeholder="功能、缺陷、预期或用例" value="' + esc(params.get('q')) + '">';
+    '<input class="wb-input" type="search" aria-label="搜索业务功能" placeholder="功能、缺陷、预期或用例" value="' + esc(params.get('q')) + '">';
   const visible = defects.filter(d=>(!selected || d.id === selected) &&
     (filter !== 'defectRisk' || d.status !== 'passed') && rows.some(row=>d.featureIds.includes(row.id)));
   const ids = retestIds(rows);
@@ -808,8 +864,8 @@ export function businessPanel(report,catalog,params,historical = false,assessmen
   const saved = assessmentPanel(assessments.filter(row => row.repository === report.repository &&
     row.runId === report.runId && row.headSha === report.headSha && row.catalogDigest === report.catalogDigest));
   if (!baseline) return '<section class="business-protection">' + toolbar('业务保护') + saved +
-    '<div class="surface pad business-empty"><h3>本项目尚未取得可用的业务基线</h3>' +
-    '<p>请先在项目内列出关键功能、不可退化预期和对应的用例 ID。由项目负责人复核后，在测试中心目录执行以下命令，将 FILE 替换为业务基线文件路径。</p>' +
+    '<div class="wb-card surface pad business-empty"><h3>本项目尚未取得可用的业务基线</h3>' +
+    '<p>业务基线由项目自选，不影响常规主线监测。如需启用，请列出关键功能、不可退化预期和对应的用例 ID。经项目负责人复核后，将 FILE 换成业务基线文件路径。</p>' +
     '<code>quality-center publish --business FILE --offline</code>' +
     businessWarnings(warnings) + '<div class="flex">' + button('tab','plan','查看登记规划 →') +
     button('tab','tree','查看项目全景 →') + '</div></div></section>';

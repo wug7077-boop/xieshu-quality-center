@@ -81,6 +81,18 @@ test('新报告按仓定位截断文件，旧版文件重复发布保持幂等�
   assert.deepEqual(result.missing.map(row=>[row.repository,row.status]),[[repository,'incomplete']]);
 });
 
+test('历史报告不增加主线监测项目，明确纳管而未取证的仓库仍按缺证展示',()=>{
+  const records={snapshots:[row('dev',2,'development'),row('review',3,'pr'),row('trial',4,'experiment')]};
+  assert.deepEqual(qualityPortfolio(records).missing,[]);
+  assert.equal(qualityPortfolio(records,'all').projects[0].snapshot.runId,'trial');
+  records.monitor={projects:[{repository,status:'unconfigured'}]};
+  assert.equal(qualityPortfolio(records).missing[0].status,'unverified');
+  records.mainlines=[reference];
+  assert.equal(qualityPortfolio(records).missing[0].status,'missing');
+  records.monitor.projects[0].status='inactive';
+  assert.deepEqual(qualityPortfolio(records).missing,[]);
+});
+
 test('同仓同提交不同轮次互不顶替，默认取主线最后一次真实结果，远端移动后只允许显式查旧轮次',()=>{
   const failed=raw('latest',6);
   failed.files[0].success=false;
@@ -91,14 +103,18 @@ test('同仓同提交不同轮次互不顶替，默认取主线最后一次真�
   const select=query=>selectQualityRuns(records,repository,new URLSearchParams(query));
   assert.equal(select().current.runId,'latest');
   assert.equal(select().current.files[0].success,false);
-  assert.equal(select().prior.runId,'passed');
+  assert.equal(select().prior.runId,'before');
+  assert.equal(select('run=passed').prior.runId,'before');
+  assert.equal(select('run=before').prior,undefined);
   assert.equal(select('kind=development').prior.runId,'latest');
   assert.equal(previousFor(row('early-dev',5,'development'),records).runId,'passed');
   assert.equal(select('run=trial').prior,undefined);
   assert.equal(select('run=before').current.runId,'before');
   assert.equal(select('kind=pr&run=latest').status,'invalid');
   assert.equal(select('kind=mainline&kind=all').status,'invalid');
-  assert.equal(select('run=latest&base=dev').invalidBase,true);
+  assert.equal(select('run=latest&base=dev').prior.runId,'before');
+  assert.equal(select('base=passed').prior.runId,'before');
+  assert.equal(select('base=').prior.runId,'before');
   assert.equal(select('kind=all').current.runId,'dev');
   assert.equal(scopedSnapshots(records)[0].runId,'latest');
   assert.equal(qualityPortfolio(records).projects[0].snapshot.runId,'latest');

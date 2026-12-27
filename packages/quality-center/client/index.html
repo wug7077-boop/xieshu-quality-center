@@ -2,21 +2,33 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <link rel="icon" href="quality.svg">
   <title>测试中心 · 质量治理</title>
   <link rel="stylesheet" href="shell.css">
   <link rel="stylesheet" href="quality.css">
   <script type="module" src="quality.js"></script>
 </head>
-<body>
-  <!-- workbench-navigation:quality -->
-  <main class="wb-main" id="quality">
-    <header><div><h1>测试中心</h1><p id="scope">正在读取本地快照…</p></div>
-      <button id="reload" class="btn" type="button">刷新记录</button></header>
+<body class="wb-shell">
+  <header class="wb-header">
+    <div class="wb-header-inner">
+      <div class="wb-row identity">
+        <h1><a class="quality-brand" href="#overview">
+          <svg aria-hidden="true" viewBox="0 0 32 32"><rect width="32" height="32" rx="9"/>
+            <path d="m8 16 5 5 11-11"/></svg>测试中心</a></h1>
+        <p id="scope">正在读取本地快照…</p>
+      </div>
+      <!-- workbench-navigation:quality -->
+      <div class="wb-actions">
+        <button id="theme-toggle" class="wb-btn wb-btn-ghost" type="button" hidden>切换主题</button>
+        <button id="reload" class="wb-btn wb-btn-primary" type="button">刷新记录</button>
+      </div>
+    </div>
+  </header>
+  <main class="wb-root wb-main" id="quality">
     <div id="notices" role="status"></div>
     <div id="panel"></div>
-    <dialog id="evidence" aria-labelledby="detail-title"></dialog>
+    <dialog class="wb-modal" id="evidence" aria-labelledby="detail-title"></dialog>
   </main>
 </body>
 </html>

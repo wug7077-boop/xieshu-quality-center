@@ -56,6 +56,19 @@ test('发行包在无宿主环境安装和运行，默认目录可导入、生�
   const html = readFileSync(join(cwd, '.quality-center/reports/index.html'),'utf8');
   assert.match(html,/demo\/temperature/);
   assert.doesNotMatch(html, /src="quality.js"|href="quality.css"/);
+  const map = html.match(/<script type="importmap">(.+?)<\/script>/)?.[1];
+  assert.ok(map, '单文件工作台应复用各视图共享的监测模块');
+  const {imports} = JSON.parse(map);
+  assert.ok(html.includes('--dsw-alias-bg-base') && html.includes('.wb-hero-grid'));
+  assert.ok(html.includes('id="theme-toggle"'));
+  assert.ok(imports['quality/workbench-theme.js']);
+  assert.ok(imports['quality/projection.js'] && imports['quality/governance.js']);
+  for (const url of Object.values(imports)) {
+    assert.match(url,/^data:text\/javascript;base64,/);
+    const source = Buffer.from(url.split(',')[1],'base64').toString();
+    assert.doesNotMatch(source,/data:text\/javascript;base64,/);
+    for (const [,name] of source.matchAll(/from\s+['"](quality\/[^'"]+)['"]/g)) assert.ok(imports[name],name);
+  }
   run(process.execPath, '--input-type=module', '-e', `
     import assert from 'node:assert/strict';
     import { getQualityHost } from '@quality-center/runtime/host';

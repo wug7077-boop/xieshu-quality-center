@@ -1,4 +1,4 @@
-import { withNavigation } from './shell.mjs';
+import { browserModules, withNavigation } from './shell.mjs';
 import { createControlPage } from './control-page.mjs';
 import { repositoryKey, qualityScopes, recordIssues, selectQualityRuns } from '../client/projection.js';
 import { businessSummary } from '../client/impact.js';
@@ -22,27 +22,29 @@ const assets = new Map([
   ['impact.js', ['impact.js', 'text/javascript']],
   ['tree.js', ['tree.js', 'text/javascript']],
   ['projection.js', ['projection.js', 'text/javascript']],
-  ['contract.js', [import.meta.resolve('@quality-center/contract/browser'), 'text/javascript']],
+  ...Array.from(browserModules, ([name, url]) => [name, [url, 'text/javascript']]),
   ['interfaces.js', ['interfaces.js', 'text/javascript']],
 ]);
 
 // Match the workbench default. Keep the project visible even if it only has
 // non-mainline runs, without sending their IDs or exposing the full catalog.
-function governanceScope(repository, {current, mainline, status, counts, runs}, tracking) {
+function governanceScope(repository, {current, mainline, status, counts, runs}, tracking, monitoring) {
   const context = {repository, status, mainline, counts, hasReports: runs.length > 0, ...(tracking && {tracking})};
   if (!current) return context;
   const {headSha, runId, startedAt, dirty, checkoutChanged} = current;
-  return {...context, headSha, runId, startedAt, dirty, checkoutChanged};
+  return {...context, headSha, runId, startedAt, dirty, checkoutChanged, monitoring};
 }
 
 function summaryFor(records, repository) {
   const scope = selectQualityRuns(records, repository);
   const {current} = scope;
-  const tracking = governanceTrackingSummary(records, repository);
-  const base = {...governanceScope(repository, scope, tracking), issues: recordIssues(records,repository).length};
+  const portfolio = issueTrackingPortfolio(records);
+  const result = portfolio.mainlineResults.get(repositoryKey(repository));
+  const tracking = governanceTrackingSummary(records, repository, portfolio);
+  const base = {...governanceScope(repository, scope, tracking, result?.monitoring), issues: recordIssues(records,repository).length};
   if (!current) return {...base, available: false, summary: null};
   const {mode, catalogDigest} = current;
-  const {baseline, summary, previousRunId} = businessSummary(current, records);
+  const {baseline, summary, previousRunId} = result?.business ?? businessSummary(current, records);
   return {...base, mode, catalogDigest, previousRunId, baseline,
     ruleLinks: ruleLinkSummary(records,current,baseline),
     available: Boolean(baseline), summary: baseline ? summary : null};
@@ -54,7 +56,7 @@ function projectList(records) {
   const scopes = qualityScopes(records);
   for (const s of scopes) seen.add(repositoryKey(s.repository));
   const extraRepos = [];
-  for (const row of [...(records.work?.projects ?? []), ...(records.work?.deliveries ?? []), ...(records.checkouts?.checkouts ?? []), ...(records.remediation?.tasks ?? [])]) {
+  for (const row of [...records.snapshots.map(s=>s.catalog), ...(records.work?.projects ?? []), ...(records.work?.deliveries ?? []), ...(records.checkouts?.checkouts ?? []), ...(records.remediation?.tasks ?? [])]) {
     const repo = row?.repository;
     if (!repo || seen.has(repositoryKey(repo))) continue;
     seen.add(repositoryKey(repo));
@@ -64,7 +66,9 @@ function projectList(records) {
   const portfolio = issueTrackingPortfolio(records);
   const projects = allScopes.map(scope => {
     const tracking = governanceTrackingSummary(records, scope.repository, portfolio);
-    return {...governanceScope(scope.repository, scope, tracking), hasBaseline: baselines.has(repositoryKey(scope.repository))};
+    const key = repositoryKey(scope.repository);
+    return {...governanceScope(scope.repository, scope, tracking, portfolio.mainlineResults.get(key)?.monitoring),
+      hasBaseline: baselines.has(key)};
   });
   const issues = records.issues.length;
   const directoryIssues = recordIssues(records).length;
