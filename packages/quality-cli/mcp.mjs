@@ -7,7 +7,7 @@ import { readQualityRecords } from '@quality-center/workbench/records';
 import { deliveryFor, projectSnapshot, dependencyInventory, roundKind, roundLabels, scopedSnapshots,
   recordIssues, selectQualityRuns } from '@quality-center/workbench/projection';
 import { businessProtection, regressionPlan } from '@quality-center/workbench/impact';
-import { assemblyView, qualityPortfolio, registrationPlan } from '@quality-center/workbench/governance';
+import { assemblyView, componentCoverage, qualityPortfolio, registrationPlan } from '@quality-center/workbench/governance';
 import {remediationBoard} from '@quality-center/workbench/remediation';
 import {dataFreshness, issueTrackingPortfolio} from '@quality-center/workbench/issue-tracking';
 
@@ -104,7 +104,8 @@ async function query(directory, name, args) {
   const contracts = (row.catalog.contracts ?? []).filter(c =>
     c.providerId === component.id || c.consumers.some(item => item.componentId === component.id));
   const assemblies = assemblyView(row).filter(a => a.members.some(m => m.componentId === component.id));
-  return {...context,component,contracts,assemblies};
+  const measurement = componentCoverage(row,component.sourcePaths);
+  return {...context,component,contracts,assemblies,...(measurement && {measurement})};
 }
 
 const response = (id,result) => ({jsonrpc:'2.0',id,result});

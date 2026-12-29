@@ -27,7 +27,8 @@ node "$HOST_ENTRY" sync --registry "$REGISTRY" --config projects.review.json --d
   "schemaVersion": 1,
   "projects": [
     {"repository":"team/app","root":"../app","catalog":"./app.json"},
-    {"repository":"team/service","root":"../service"}
+    {"repository":"team/service","root":"../service"},
+    {"repository":"team/mixed","root":"../mixed","catalog":"./mixed/quality.json","report":"./mixed/project-report.json"}
   ]
 }
 ```
@@ -43,6 +44,16 @@ node bin/quality-center.mjs sync --config projects.json --directory "$CENTER" --
 - `collect` 在仓库、远端默认分支、完整 SHA 和清单摘要匹配时复用现有回执，失败回执也保留。缺少匹配时，先确认检出干净且版本一致，再采集并发布。需主动复测或环境发生变化时用 `retest`。
 - `checkout-required` 表示该检出需要更新或清理。程序不会切换工作树、拉取代码、安装依赖或改写项目清单。某仓失败后继续核对其他项目。核对失败、缺证、测试失败或有待复核项时单次运行返回 1。输入配置错误返回 2。
 - 手动 `collect --round mainline` 的前后观测也会更新主线指针，指定 `--directory "$CENTER"` 可避免写到默认目录。只读查询不刷新指针。目录接近 200 份或 16 MiB 时先另存完整归档，保留原运行、对照、关联及当时的基线。单份文件最多 1 MiB。发布前按整批新增量核对容量。若进程意外终止后出现写锁超时，先确认目录没有写入中的进程，再核查遗留的 `.quality-write.lock`。新记录带仓库摘要，能确认归属的损坏只隔离该仓。无法定位的损坏仍需核对整个目录。
+
+### 两种采集来源
+
+只配置 `root` 和 `catalog` 时，`sync --mode collect` 在需要新回执时启动本地适配器。加 `--index "$PRIVATE/index"` 可以在不同轮次间复用各仓的静态解析。`--full` 会跳过整轮复用并重建索引，`--mode retest` 会重新执行测试，同时允许复用静态解析。`refresh` 始终只核对主线。
+
+示例第三个项目显式指定了 `report`。适合有构建、架构检查或专项运行器的项目。由项目运行器把当前完整 v1 报告原子更新到指定位置，中心只读取数据文件，配置不接收执行命令。`report` 必须配套 `catalog`，装配观测包含在报告内，不能另配 `observations`。
+
+- `collect` 重新核对远程默认分支、提交、清单内容和各项执行回执。只接收工作树干净、覆盖全部登记 ID、来源与版本匹配的主线报告。失败回执同样入库并标示失败。新运行显示 `imported`，同一原件显示 `reused`。
+- `retest` 需要新的运行号和更晚的启动时间。`--full` 还要求报告声明本轮采用全量静态扫描。缺少新报告、内容冲突、版本过期、报告不完整时返回 `report-required`，保留已入库证据并提示检查数据源。不会改用本地采集替代外部检查。
+- 报告文件上限为 1 MiB。请用受信任的控制端管理路径和清单。运行覆盖率可通过[报告扩展](../../packages/quality-contract/README.md#运行覆盖率)传递。
 
 ### 主线结果和变化检测
 

@@ -16,6 +16,8 @@
 
 ### QC-01 正式清单与自动规划
 
+用[混合项目与增量扫描验收](../../test/quality-incremental.test.mjs)覆盖同版架构声明、无架构声明、模块路径漂移、只改清单、添加及移除导入目标、改名、历史分叉和损坏索引。增量重建的文件、组件候选、导入关系、依赖及测试选择器应与独立全扫一致。工作树不干净、读取失败或截断不得污染上次完整索引。执行证据只取本轮真实回执。
+
 每个项目确定一个纳入版本管理的清单或生成入口，保留已有目录、框架、运行器及稳定 ID。工具发现文件、依赖、选择器、组件和装配候选并说明来源与限制。Agent 产出可评审的职责、关系、预期和补测建议，负责人确认关键语义。允许组合模块、Node、Python、CLI、Web、API、插件、工作流和驱动模板。普通库无需伪造宿主。初始化不得覆盖已有清单，发现不得执行项目代码。
 
 用[温度项目清单](../../examples/quality/python/quality.json)和[外部报告](../../packages/quality-contract/examples/project-report.json)核对不同技术栈。交付时能按同一稳定 ID 从行为追溯到组件和断言。核对[契约测试](../../test/quality-contract.test.mjs)、[项目接入测试](../../test/quality-onboarding.test.mjs)和[分发测试](../../test/quality-distribution.test.mjs)。
@@ -55,6 +57,8 @@
 宿主在隔离环境核对已登记组合，运行回执保留来源。单个页面可读不能证明整组通过。核对[巡检测试](../../test/quality-governance.test.mjs)、[宿主挂载](../../test/quality-center-host.test.mjs)和[无宿主工作台](../../test/quality-distribution.test.mjs)。
 
 ### QC-07 完整性巡检和持续整改
+
+源码路径归属、测试登记、逐例执行和运行覆盖率分别展示。运行覆盖率只有在受测仓库、提交、运行号和文件集合核对通过后才可展示，分母限于实际测量的范围。用[独立契约校验](../../test/quality-contract.test.mjs)和[主线报告接管](../../test/quality-mainline.test.mjs)验证跨轮、跨仓、重复文件或不完整回执不会产生错误的完整结论。
 
 存量项目按功能、组件和技术场景维护固定用例 ID。技术回归用 `technical` 单列，不推断正常、异常、边界、恢复或关键业务达标。新增静态名称由盘点提示，原选择器丢失或重名阻止原登记规则继续使用。直接位于具名 `describe` 内的测试按套件与用例全名取证，不能借用父测试的子例事件。动态名称保留文件变化提示，只有唯一的运行事件才能确认登记。文件级失败时保留已执行明细，整文件不计入通过分子。核对[适配器](../../packages/quality-cli/adapters/node.mjs)、[选择器回归](../../test/quality-adapters.test.mjs)、[登记规则](../../test/quality-enrollment.test.mjs)和[失败文件](../../test/quality-baseline.test.mjs)。
 

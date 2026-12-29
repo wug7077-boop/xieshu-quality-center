@@ -152,6 +152,7 @@ const monitorStates={
   'catalog-changed':['清单已变更','核对变更，在可信检出重新采集。'],
   'catalog-invalid':['清单不可用','检查清单路径、格式和仓库身份。'],
   'checkout-required':['检出待更新','准备与远程主线一致的干净检出。'],
+  'report-required':['待提交项目报告','请核对主线版本与清单，使用项目运行器重新提供本轮完整回执。'],
   stale:['主线已变化','重新核对远程默认分支及最新提交。'],
   unverified:['主线未核对','重新核对远程默认分支。'],
   incomplete:['记录不完整','检查损坏、重复或缺失的回执。'],
@@ -254,7 +255,7 @@ export function monitorPanel(monitor,available=new Map(),resident=false) {
     const help=monitorStates[row.status][1];
     const prior=delta(row)?monitorStates[row.previousStatus][0]+' → ':'';
     const access={'observe-only':'只读核对',configured:'已配清单',none:'未执行'}[row.access];
-    const action={reused:'复用回执',collected:'新采集',checked:'核对回执'}[row.action];
+    const action={reused:'复用回执',collected:'新采集',checked:'核对回执',imported:'导入项目报告'}[row.action];
     const note=caseChangeText(row.caseChanges);
     const n=row.total===undefined?'':row.passed+' / '+row.total+' 通过'+(row.findings?' · '+row.findings+' 项待处理':'');
     const link=row.access!=='none' && available.has(repositoryKey(row.repository)) ?
@@ -377,6 +378,21 @@ export function overviewPanel({projects, shared, missing = [], kind, labels, mon
 const categoryStatus = {ok: '已核对', review: '需复核', unknown: '待取证', na: '不适用'};
 const findingState = {new: '新增', open: '待处理', tracked: '跟踪中', resolved: '未再发现'};
 
+export function runtimeCoverage(scope) {
+  if (!scope.coverage) return '<p>本轮未提交行覆盖率或分支覆盖率。</p>';
+  const measured = scope.coverage.reduce((n,row)=>n+row.files,0);
+  const metric = row => row?.total ? (row.covered * 100 / row.total).toFixed(2) + '% · ' +
+    row.covered + ' / ' + row.total : row ? '无可计项' : '未测量';
+  const extra = scope.unmeasured?.length ? '<details><summary>未测量文件 · ' + scope.unmeasured.length +
+    '</summary><pre>' + esc(scope.unmeasured.join('\n')) + '</pre></details>' : '';
+  return '<details open><summary>运行覆盖率 · 已测量 ' + measured + ' / ' + scope.sourceCount + ' 个源码文件</summary>' +
+    (measured ? table(['采集工具','测量文件','行覆盖率','分支覆盖率'],scope.coverage.map(row=>[
+      esc(row.tool),row.files,metric(row.lines),metric(row.branches) +
+        (row.branchFiles && row.branchFiles !== row.files ? '（' + row.branchFiles + ' 个文件）' : ''),
+    ]),true) + '<p>分母仅包含各工具实际测量的代码。未测量文件不计为通过或零覆盖。</p>' :
+      '<p>本轮未测量该组件的源码。</p>') + extra + '</details>';
+}
+
 export function auditPanel(audit, params, previous = null) {
   const {categories, findings, templates, scope = {}, uncovered = {}} = audit;
   const pending = outstanding(audit);
@@ -400,9 +416,20 @@ export function auditPanel(audit, params, previous = null) {
     (previous ? '上次记录 · ' + esc(runLabel(previous)) : '首次盘点，按本次证据核对。') + '</p>' +
     (scope.warnings ?? []).map(message => '<p class="note warn">' + esc(message) + '</p>').join('') +
     '<p>实际环境 · ' + esc(scope.observedRuntime ?? '运行环境待取证') + '</p>' +
+    (scope.analysis ? '<p>静态扫描 · ' + ({full:'全量',incremental:'增量',unchanged:'同一提交复扫'})[scope.analysis.mode] +
+      (scope.analysis.baseSha ? '　上次扫描 ' + esc(scope.analysis.baseSha.slice(0,8)) + '　变化 ' + scope.analysis.changedFiles + ' 个文件' : '') +
+      '　重新分析 ' + scope.analysis.parsed + '　复用解析 ' + scope.analysis.reused + '　用例执行单独取证。</p>' : '') +
     '<p>要求的环境 · ' + esc(scope.runtime ?? '未登记') + '　工程规则 · ' +
     esc(scope.rules?.join('、') || '未登记') + (scope.baseline ? '　基线入口 · ' + esc(scope.baseline) : '') + '</p>' +
     '<p>巡检核对清单和文件，规则执行及独立保护结果另行取证。' + (scope.truncated ? '扫描不完整。' : '') + '</p>' +
+    (scope.ownership ? '<details><summary>源码归属 · 单一组件 ' + scope.ownership.unique +
+      '　多个组件 ' + scope.ownership.multiple.length + '　未归属 ' + scope.ownership.unassigned.length +
+      '</summary><p>按组件路径统计文件归属。行覆盖率和分支覆盖率需要运行时覆盖率报告。</p>' +
+      (scope.ownership.multiple.length ? table(['文件','关联组件'],scope.ownership.multiple.map(row =>
+        [esc(row.file),esc(row.componentIds.join(' · '))])) : '') +
+      (scope.ownership.empty.length ? '<p>暂无扫描范围内源码的组件 · ' + esc(scope.ownership.empty.join(' · ')) + '</p>' : '') +
+      '</details>' : '') +
+    runtimeCoverage(scope) +
     [['source','源码',scope.sourceCount],['tests','测试',scope.testCount]].map(([id,title,count]) =>
       '<details><summary>' + title + '文件 · ' + (count ?? '未盘点') + '　未关联候选 · ' +
       (uncovered[id]?.length ?? '待确认') + '</summary><p>' + esc(uncovered[id]?.join(' · ')) + '</p></details>').join('') +

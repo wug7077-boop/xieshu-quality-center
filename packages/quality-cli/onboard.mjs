@@ -22,7 +22,8 @@ function allowedProject(p, selfCollector) {
   }
   return pathValue(p.root) && (p.catalog===undefined || pathValue(p.catalog)) &&
     (p.observations===undefined || (p.catalog && pathValue(p.observations))) &&
-    Object.keys(p).every(k=>['repository','root','catalog','observations'].includes(k));
+    (p.report===undefined || (p.catalog && !p.observations && pathValue(p.report))) &&
+    Object.keys(p).every(k=>['repository','root','catalog','observations','report'].includes(k));
 }
 
 async function settings(config, registry, host) {
@@ -35,8 +36,9 @@ async function settings(config, registry, host) {
     new Set(projects.map(p=>p.repository.toLowerCase())).size !== projects.length) {
     throw new Error('请配置不重复的 GitHub 项目、检出路径和可选清单，不接受项目命令');
   }
-  return projects.map(({repository,root,catalog,observations,collector})=>collector ?
+  return projects.map(({repository,root,catalog,observations,collector,report})=>collector ?
     {repository,root:selfCollector.root,collector} : {repository,root:resolve(dirname(config),root),
+    ...(report && {report:resolve(dirname(config),report)}),
     catalog:catalog && resolve(dirname(config),catalog),observations:observations && resolve(dirname(config),observations)});
 }
 
@@ -86,7 +88,7 @@ export async function onboard(options) {
   const rows=await targets(options);
   const found=await candidates(options.workspace,new Set(rows.filter(p=>!p.root).map(p=>p.repository)));
   const draft=[], projects=[];
-  for (const {repository,root,catalog,observations,collector,status} of rows) {
+  for (const {repository,root,catalog,observations,collector,status,report} of rows) {
     if (status==='inactive') { projects.push({repository,status}); continue; }
     const paths=root ? [root] : found.get(repository) ?? [];
     if (paths.length!==1) {
@@ -101,7 +103,7 @@ export async function onboard(options) {
         projects.push({repository,status:'configured',collector});
         continue;
       }
-      draft.push({repository,root:path,catalog,observations});
+      draft.push({repository,root:path,catalog,observations,report});
       const hint=await lstat(catalogPath(path)).then(s=>s.isFile(),()=>false);
       const verified=catalog && await catalogDigest(catalog,repository).catch(()=>null);
       const state=!catalog?'observe-only':verified?'configured':'catalog-invalid';

@@ -108,11 +108,55 @@ cd "$QUALITY_ROOT"
 
 对照应包含 `decoder`、`alarms` 和去重后的 `negative`、`invalid`、`threshold` 三例。没有安装 ujson 时示例使用标准库 json。这里验证的是依赖声明变化后的范围推算，不能据此确认新版本兼容。若声明被移除而项目仍保留消费关系，报告单列失效映射。
 
+## 全量与增量扫描
+
+在测试中心目录执行。`ROOT` 指向目标仓的根目录。`PRIVATE` 是由接管方维护的仓外目录，保留本机清单和静态索引。首次盘点不需要目标仓提交任何文件，也不需要安装架构中心。
+
+```sh
+mkdir -p "$PRIVATE"
+node bin/quality-center.mjs discover --root "$ROOT" --index "$PRIVATE/index" --full
+node bin/quality-center.mjs init --root "$ROOT" --from-scan --index "$PRIVATE/index" --catalog "$PRIVATE/quality.json"
+node bin/quality-center.mjs doctor --root "$ROOT" --catalog "$PRIVATE/quality.json" --index "$PRIVATE/index"
+```
+
+初稿的用例和行为为空，首次 `doctor` 返回 1 属于预期。先补职责、依赖使用方和行为预期，再用[登记草案](#自动登记已有测试)逐条核对断言。`init --from-scan` 和 `--template` 二选一。初稿不覆盖已有清单。
+
+| 需要核实的内容 | 查看 `discover` 输出 |
+| --- | --- |
+| Git 跟踪范围 | `plan.scope` 列出跟踪数、排除数、非常规文件数、其他代码、没有本地解析器的测试文件和读取问题。`plan.sources` 与 `plan.tests` 是本次纳入的路径 |
+| 组件边界 | 同一提交有 `architecture.center.json` 时，读取 v1 模块的 ID、标题、短职责和源码路径，剔除单独列出的测试文件。`plan.architecture` 标明来源、版本和失效路径，`plan.ownership` 列出唯一归属、重叠、未归属和空模块。工作树与提交不符、模块无效、空模块、路径失效或多重归属时，停止自动建稿 |
+| 普通仓库 | 无架构声明时，`plan.suggestions` 按源码目录给出组件建议。建议写入初稿前仍按未归属统计。后续 `doctor` 以测试清单为依据，`moduleSource.drift` 列出同版架构与清单之间的文件归属差异，保留人工登记 |
+| 关系候选 | `plan.relations` 根据 Python 导入与 JS/TS 相对导入，列出可能的组件依赖和测试直接引用。别名、运行时加载、跨进程调用等需要另行核实。候选不自动生成行为断言或依赖消费者 |
+| 测试和依赖 | `mixed` 同时盘点 Python unittest 和 Node.js node:test。支持根 `requirements.txt` 的简单版本范围、npm 工作区和无根包时的一级独立包及其锁文件。带私有地址的安装声明不会原样输出 |
+
+更新可信检出后，继续用原索引目录运行 `discover`、`doctor`、`enroll` 或 `collect`。这些命令不会拉取或切换分支。每轮都重读 Git 文件清单并核对内容摘要，复用未变的语法事实，重新计算归属和用例匹配。导入的契约常量或解析目标变化会使相关解析失效。新增与删除的同一内容只在一一对应时标为改名。
+
+```sh
+node bin/quality-center.mjs discover --root "$ROOT" --catalog "$PRIVATE/quality.json" --index "$PRIVATE/index"
+node bin/quality-center.mjs doctor --root "$ROOT" --catalog "$PRIVATE/quality.json" --index "$PRIVATE/index"
+```
+
+带上已有清单时，`plan.registration` 下的 `unregistered` 和 `candidates` 分别给出未登记测试的数量和明细。`unmatched` 列出本次静态扫描没找到的 L0/L1 用例，`ambiguous` 列出重名候选，`dynamicFiles` 列出需要通过实际运行确认的测试文件。即使用例总数不变，也能核对改名和替换。先排除解析不完整、动态生成等情况，复核断言后再更新清单。
+
+`index.mode` 为 `full`、`incremental` 或 `unchanged`。`parsed`、`reused` 统计静态分析的文件数。`index.changes` 标注变动路径。带清单的扫描还提供 `index.affected`，按当前路径、依赖、接口和用例映射计算建议复测范围。`unknown` 标明仍需判断的路径。扫描索引不保存执行结果，不按影响建议自动跳过测试。增量是相对上次成功索引的变化，监测结论始终由经核对的远程主线回执决定。
+
+省略 `--index` 时只做全扫。显式 `--full`、初次使用、适配器或解析版本变化、历史分叉及索引损坏都会全扫。脏检出不复用索引，扫描不完整或工作树不干净时不更新索引。索引含本地测试名称，保存在可信的仓外目录，勿作为项目报告发布。删除索引后首次运行会重新构建。
+
+**复核完整回执**。可信检出使用 `collect --whole-files` 逐文件核对本地执行事件。项目另有 L2/L3 时，由项目运行器补齐同一版本同一轮的真实回执，再运行下列命令。`doctor --report` 会核对清单原始字节、当前检出和静态盘点事实，允许本轮重新分析与复用数量不同。跨语言报告没有本地盘点时可直接使用 `validate`。
+
+```sh
+node bin/quality-center.mjs doctor --root "$ROOT" --catalog "$PRIVATE/quality.json" --index "$PRIVATE/index" --report "$REPORT"
+node bin/quality-center.mjs validate --catalog "$PRIVATE/quality.json" --report "$REPORT"
+node bin/quality-center.mjs publish --catalog "$PRIVATE/quality.json" --report "$REPORT" --directory "$CENTER" --offline
+```
+
+在「质量巡检 → 巡检分类与扫描范围」分别查看源码归属、选择器盘点和[运行覆盖率](../../packages/quality-contract/README.md#运行覆盖率)。进入「组件质量 → 项目全景」按组件查看实测结果和未测量文件。组件关联完整只能说明已登记代码的责任边界。行覆盖率和分支覆盖率以实测文件为分母。
+
 ## 接入自己的仓库
 
 - `--root DIR` 指向目标 Git 根目录，默认调用目录。仓库须有提交。GitHub 仓库从本地 origin 读取 owner/repo。无 origin 的样例以 `local/<目录名>` 区分，跨目录同名项目请隔离快照目录，避免混入同一项目。其他托管端可通过独立生成的项目报告导入。
 - `discover` 仅做静态分析，输出供人核对的建议。Node 读取根包、直接依赖、部分包目录、顶层和一层具名套件的字面量测试。Python 扫描根和 src 中的模块、测试方法及根 requirements.txt 的简单声明。动态生成的测试可能遗漏，名称相同也不能证明行为一致。
-- `init --adapter node` 或 `init --adapter python` 创建空清单。可追加 `--template FILE` 复制已核对的同仓清单，全零参考 SHA 会替换为当前提交。默认路径 `.quality-center/project.json` 可提交到项目版本库。团队共享时建议通过 `--catalog quality.json` 明确指定可跟踪的位置，后续 doctor 和 collect 使用相同参数。显式文件路径相对调用目录。初始化和输出文件均不覆盖已有文件。
+- `init` 默认按已跟踪的项目文件和测试路径识别适配器。也可以显式指定 `--adapter node`、`--adapter python` 或 `--adapter mixed`。可追加 `--template FILE` 复制已核对的同仓清单，全零参考 SHA 会替换为当前提交。默认路径 `.quality-center/project.json` 可提交到项目版本库。团队共享时建议通过 `--catalog quality.json` 明确指定可跟踪的位置，后续 doctor 和 collect 使用相同参数。显式文件路径相对调用目录。初始化和输出文件均不覆盖已有文件。
 - `doctor` 核对仓库、选择器、文件位置与引用，列出未关联组件、未映射行为等问题。`collect` 才实际执行用例。可追加 `--interfaces FILE` 附上同仓接口观测。启动前后核对提交、清单字节和工作树清洁状态，不能识别所有未提交改动或忽略产物的变化。使用干净检出和项目原有构建步骤。
 - `impact --report FILE` 按[轮次接入规则](#轮次接入规则)查找对照，指定 `--previous FILE` 固定对照。可加 `--contract ID`、`--component ID` 或 `--dependency npm/@deepseek-ai/cordis` 追问特定对象。变化、异常执行、明确依赖和历史使用方共同决定建议范围。未知关联单列，不据此跳过全量检查。
 - `publish --catalog FILE --report FILE --offline` 导入调用目录下的 `.quality-center/reports/`。可传 `--directory DIR` 隔离项目数据，用 `--shadow FILE` 导入独立完整文件核对回执，或用 `--experiment FILE` 导入基线试验。省略 `--offline` 时只写报告。相同仓库、运行号及内容重复导入不重算，冲突保留原件。没有网络上传。详见[工作台与离线页](quality-center.md)。
@@ -124,7 +168,7 @@ cd "$QUALITY_ROOT"
 
 [设计说明](../explanation/design/quality-center.md)定义十类资料和七个管理维度。先看 `discover` 输出的 `plan`。它列出候选模板、逐项建议、源码和测试文件、插件的 `provides` 与 `consumes` 以及装配文件。维护者确认后用 `init --adapter node --templates node,module,cli,plugin` 创建清单。可选值有 `node`、`python`、`module`、`cli`、`web`、`api`、`plugin`、`workflow` 和 `driver`。模板可组合，执行适配器由 `--adapter` 独立选择。没有模板文件时，省略 `--templates` 会写入扫描建议，业务映射保持空白。已有同仓清单可配合 `--template FILE` 保留原字段，显式列表会替换其模板选择。
 
-扫描只读 Git 跟踪的 JS、TS、Python 源码和 Cordis 补丁。插件候选支持入口注入、作用域注入、提供服务、Cordis Service 子类与直接相对导入的字符串常量。计算生成的名字、多层转导、同名变量和条件分支需要人工核实。最多盘点 2048 个路径，单份解析内容上限 512 KiB，总读取上限 16 MiB。遇到截断、路径异常或损坏配置时查看 `truncated`。旧版测试发现还会按适配器遍历工作目录，可能与 Git 跟踪文件列表不同。测试辅助文件也可能进入候选。
+扫描只读 Git 跟踪的 JS、TS、Python 源码和 Cordis 补丁。插件候选支持入口注入、作用域注入、提供服务、Cordis Service 子类与直接相对导入的字符串常量。计算生成的名字、多层转导、同名变量和条件分支需要人工核实。最多盘点 2048 个路径，单份解析内容上限 512 KiB，源码及补丁、测试选择器分别受 16 MiB 总量限制。遇到截断、路径异常或损坏配置时查看 `truncated` 和 `scope.issues`。测试辅助文件也可能进入候选。
 
 在 v1 清单上按需组合下列可选项，详见[清单 Schema](../../packages/quality-contract/schemas/v1/catalog.json)。
 

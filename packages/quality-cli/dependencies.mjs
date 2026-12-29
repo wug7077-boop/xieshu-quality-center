@@ -52,6 +52,10 @@ export function readDependencies(root, repository, headSha) {
     if (match) files.set(match[2], match[1]);
   }
   const read = file => files.has(file) ? git('cat-file', 'blob', files.get(file)) : null;
+  return npmDependencies(files,read);
+}
+
+export function npmDependencies(files, read) {
   const manifest = file => {
     if (!files.has(file)) return null;
     try {
@@ -61,9 +65,8 @@ export function readDependencies(root, repository, headSha) {
     }
   };
   const main = manifest('package.json');
-  if (!main) return [];
-  const globs = main.workspaces?.packages ?? main.workspaces ?? [];
-  const entries = [{source: 'package.json', pkg: main, dir: '', workspace: true}];
+  const globs = main?.workspaces?.packages ?? main?.workspaces ?? [];
+  const entries = main ? [{source: 'package.json', pkg: main, dir: '', workspace: true}] : [];
   for (const source of files.keys()) {
     if (!/^(?:[@\w-][\w.-]*\/)+package\.json$/.test(source) || source.includes('node_modules/')) continue;
     const dir = posix.dirname(source);
@@ -73,7 +76,7 @@ export function readDependencies(root, repository, headSha) {
       return posix.matchesGlob(dir, glob) ? include : selected;
     }, false);
     // Some projects publish packages/* independently with separate lockfiles.
-    if (workspace || (!globs.length && /^packages\/[^/]+$/.test(dir))) {
+    if (workspace || (!globs.length && /^packages\/[^/]+$/.test(dir)) || (!main && !dir.includes('/'))) {
       entries.push({source, pkg: manifest(source), dir, workspace});
     }
   }
@@ -100,8 +103,8 @@ export function mergeDependencies(found, declared = [], adapter) {
   for (const item of declared) {
     const index = rows.findIndex(row => (row.ecosystem ?? 'npm') === (item.ecosystem ?? 'npm') &&
       row.source === item.source && row.name === item.name && (row.kind === item.kind || row.ecosystem === 'pypi'));
-    const collectedSource = adapter === 'python' ? item.ecosystem === 'pypi' && item.source === 'requirements.txt'
-      : (item.ecosystem ?? 'npm') === 'npm';
+    const collectedSource = (adapter !== 'node' && item.ecosystem === 'pypi' && item.source === 'requirements.txt') ||
+      (adapter !== 'python' && (item.ecosystem ?? 'npm') === 'npm');
     if (index >= 0) rows[index] = {...item, version: rows[index].version, declared: rows[index].declared};
     else if (collectedSource) unresolvedDependencies.push(item);
     else rows.push(item);

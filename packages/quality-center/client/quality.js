@@ -1,5 +1,5 @@
-import { registrationPlan, remediationDraft, reviewSnapshot, qualityPortfolio, assemblyView } from './governance.js';
-import { esc, when, badge, button, select, empty, table, short, runLabel, toolbar, stat,
+import { registrationPlan, remediationDraft, reviewSnapshot, qualityPortfolio, assemblyView, componentCoverage } from './governance.js';
+import { esc, when, badge, button, select, empty, table, short, runLabel, toolbar, stat, runtimeCoverage,
   tabs, navigation, governanceLink, caseRuleLinks, ruleLinksPanel, selectedRuleLinks, ruleRetest, roundSelect, caseChangeText, mainlineNote, missingRound, capacityNotice, servicePanel, monitorPanel, overviewPanel, businessPanel, businessRetest, auditPanel, draftPanel, registrationPanel, servicesPanel } from './portfolio.js';
 import { qualityTree } from './tree.js';
 import { initThemeToggle } from './workbench-theme.js';
@@ -160,6 +160,11 @@ function componentGovernance(component) {
   return (meta.length ? fields(meta) : '') + (roles.length ? '<div class="flex">' + roles.join('') + '</div>' : '');
 }
 
+function componentMeasurement(component) {
+  const measured = componentCoverage(current,component.sourcePaths);
+  return measured?.sourceCount ? runtimeCoverage(measured) : '';
+}
+
 function componentDetails(component) {
   const {type, version, attributes, sourcePaths, dependsOn, consumers} = component;
   const meta = [['组件 ID', component.id], ...(type ? [['类型', type]] : []),
@@ -199,7 +204,7 @@ function componentSection(row) {
     const [version, responsibility, sources] = children;
     const meta = [['版本', version.value], ['职责定义', responsibility.value]];
     if (component.architectureLayer) meta.push(['架构层', component.architectureLayer]);
-    return '<div class="detail">' + heading + fields(meta) +
+    return '<div class="detail">' + heading + fields(meta) + componentMeasurement(component) +
       '<details><summary>源代码位置 · ' + component.sourcePaths.length + '</summary><pre>' +
       esc(sources.value) + '</pre></details></div>';
   }
@@ -318,7 +323,7 @@ function treeDetails(row) {
   if (detail) return title + detail;
   const linked = row.children.filter(c => ['component','feature'].includes(c.kind));
   const component = row.kind === 'component' ? row.component : null;
-  const intro = component ? componentDetails(component) : '';
+  const intro = component ? componentDetails(component) + componentMeasurement(component) : '';
   const scopeHint = component && row.parent?.kind === 'feature'
     ? '<p>用例与行为按所选功能筛选。' + button('treeComponent', component.id, '查看组件全部用例 →') + '</p>' : '';
   const behaviorList = row.behaviors.map(b => '<div class="behavior">' + badge(variants[b.variant]) +

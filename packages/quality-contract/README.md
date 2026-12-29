@@ -36,6 +36,33 @@ npm install --save-dev --ignore-scripts /tmp/quality-center-contract-1.1.0.tgz
 
 项目可以用 `governance.observations` 附上与仓库、受测提交和已登记装配成员匹配的加载记录。可选的 `source` 使用 `local`、`host`、`ci` 区分本机临时装配、宿主和 CI。缺少记录时保留待验证状态。
 
+### 运行覆盖率
+
+可选的 `governance.scan.analysis` 记录静态扫描方式。`mode` 为 `full`、`incremental` 或 `unchanged`。`parsed` 和 `reused` 统计分析文件数，合计不超过盘点的源码和测试文件数。全量扫描 `reused` 为 0。增量和同一提交复扫须标明上次扫描的 `baseSha` 和变化文件数量 `changedFiles`。本机索引、文件内容、未登记测试名及影响明细留在生产端。
+
+项目可从本轮覆盖率工具中提取文件级计数，写入可选的 `governance.coverage`。下列片段放在 `governance` 下，示例的仓库、完整提交和运行号需要与报告一致。
+
+```json
+{
+  "coverage": {
+    "repository": "team/service",
+    "headSha": "1111111111111111111111111111111111111111",
+    "runId": "run.42",
+    "reports": [
+      {
+        "tool": "coverage.py",
+        "files": [
+          {"file": "src/service.py", "lines": {"covered": 18, "total": 24}, "branches": {"covered": 5, "total": 8}},
+          {"file": "src/errors.py", "lines": {"covered": 0, "total": 6}}
+        ]
+      }
+    ]
+  }
+}
+```
+
+`lines` 必填，`branches` 可选。计数为非负整数，命中数不能超过总数。每个工具名唯一，文件须在 `governance.scan.sources` 内且跨工具只能登记一次。先由生产端合并同一文件的多个分片。脏检出、执行期间检出改变和跨运行回执均拒绝。其他项目不提供该字段时，工作台显示未提交覆盖率。未测量文件不得填成零命中，分支缺测也不要填写零。
+
 ### 区分验收夹具和实际的服务提供方
 
 从契约包 1.1.0 起，v1 清单的单个服务可以另列 `fixtureProviders`。它适用于被源码扫描识别为服务提供者的测试替身。先核对正式实现和夹具的装配边界，再用 `git rev-parse HEAD:scripts/fixtures/sample.mjs` 取得该文件的 Git 对象标识。下面的标识仅为格式示例。

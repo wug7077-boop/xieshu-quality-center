@@ -14,10 +14,9 @@ export const templates = Object.freeze({
   driver: '标出设备接口、异常断连及恢复行为的验证。',
 });
 
-export const localSelectorFiles = Object.freeze({
-  node: /^tests?\/(?:[\w-]+\/)*[\w.-]+\.test\.[cm]?js$/,
-  python: /^tests?\/(?:[\w-]+\/)*(?:test[\w-]*|[\w-]+_test)\.py$/,
-});
+const node = /^tests?\/(?:[\w-]+\/)*[\w.-]+\.test\.[cm]?js$/;
+const python = /^tests?\/(?:[\w-]+\/)*(?:test[\w-]*|[\w-]+_test)\.py$/;
+export const localSelectorFiles = Object.freeze({node, python, mixed:new RegExp(node.source + '|' + python.source)});
 
 // Only metadata from a help probe may reach the component view. Never forward raw CLI output.
 const text = value => typeof value === 'string' && value.trim() === value && value.length > 0 &&

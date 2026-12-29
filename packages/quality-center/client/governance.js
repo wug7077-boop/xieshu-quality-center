@@ -5,12 +5,64 @@ import { localSelectorFiles, templates } from './contract.js';
 export { localSelectorFiles, templates };
 
 const covers = (path, file) => file === path || file.startsWith(path + '/');
+// Explicit paths and pinned architecture citations may name the same component.
+// Count each owner once, even when it has several matching path prefixes.
+export function ownerLookup(components, nodes = []) {
+  const extra = new Map(nodes.map(node => [node.id,node.paths.map(p=>p.path)]));
+  const byPath = new Map();
+  for (const {id,paths} of components) {
+    for (const path of [...(paths ?? []),...(extra.get(id) ?? [])]) {
+      if (!byPath.has(path)) byPath.set(path,new Set());
+      byPath.get(path).add(id);
+    }
+  }
+  return file => {
+    const owners = new Set();
+    for (let p = file; p; p = p.slice(0,Math.max(0,p.lastIndexOf('/')))) {
+      for (const id of byPath.get(p) ?? []) owners.add(id);
+    }
+    return owners;
+  };
+}
+
+export function sourceOwnership(sources, components, nodes = []) {
+  const lookup = ownerLookup(components,nodes);
+  const unassigned = [], multiple = [], seen = new Set();
+  for (const file of sources) {
+    const owners = lookup(file);
+    for (const id of owners) seen.add(id);
+    if (!owners.size) unassigned.push(file);
+    if (owners.size > 1) multiple.push({file,componentIds:components.filter(c=>owners.has(c.id)).map(c=>c.id)});
+  }
+  const empty = components.filter(c=>!seen.has(c.id)).map(c=>c.id);
+  return {total:sources.length,unique:sources.length - unassigned.length - multiple.length,unassigned,multiple,empty};
+}
+
 function filesPresent(paths, tracked) {
   if (!paths?.length || !tracked) return null;
   return paths.every(path => tracked.some(row => covers(path, row.path)));
 }
 
 const sourceLabels = {local:'本机临时装配','local-cordis':'本机临时装配',host:'宿主观测',ci:'CI 观测'};
+
+function coverageSummary({tool,files}) {
+  const sum = key => files.reduce((s,row)=>({
+    covered:s.covered+(row[key]?.covered ?? 0),total:s.total+(row[key]?.total ?? 0),
+  }),{covered:0,total:0});
+  const branchFiles = files.filter(f=>f.branches).length;
+  return {tool,files:files.length,lines:sum('lines'),branchFiles,...(branchFiles && {branches:sum('branches')})};
+}
+
+export function componentCoverage({governance},paths) {
+  if (!governance?.coverage) return null;
+  const sources = new Set(governance.scan.sources.filter(file=>paths.some(p=>covers(p,file))));
+  const sourceCount = sources.size, coverage = [];
+  for (const {tool,files} of governance.coverage.reports) {
+    const selected = files.filter(row=>sources.delete(row.file));
+    if (selected.length) coverage.push(coverageSummary({tool,files:selected}));
+  }
+  return {sourceCount,coverage,unmeasured:[...sources]};
+}
 
 export function assemblyView({catalog, governance, dirty, checkoutChanged}) {
   const observations = dirty || checkoutChanged ? [] : governance?.observations ?? [];
@@ -105,8 +157,9 @@ function inspect(snapshot,previous,prior) {
   if (dynamicFiles.size) add('tests','inventory.dynamic',[...dynamicFiles].slice(0,3).join('、'),
     dynamicFiles.size + ' 个文件的动态或额外测试尚未与整文件运行逐条核对',
     '核对完整运行的逐例事件及原用例范围。筛选执行仅能确认已登记名称，不能发现新生成的用例。');
+  const ownership = scan?.sources && sourceOwnership(scan.sources,components,architecture?.nodes);
   const uncovered = {
-    source:scan?.sources?.filter(file => !components.some(c => owns(c,file))),
+    source:ownership?.unassigned,
     tests:scan?.tests?.filter(file => !registeredTests.has(file)),
     selectors:selectors?.map(row => ({file:row.file,count:row.count - row.matched.length - row.ambiguous.length}))
       .filter(row => row.count > 0),
@@ -285,6 +338,8 @@ function inspect(snapshot,previous,prior) {
   for (const f of findings.values()) status.set(f.category,'review');
   return {templates:selected, assemblies, findings, uncovered,
     scope:{sourceCount:scan?.sourceCount, testCount:scan?.testCount, truncated:scan?.truncated,
+      ...(ownership && {ownership}),...(scan?.analysis && {analysis:scan.analysis}),
+      ...(governance?.coverage && {coverage:governance.coverage.reports.map(coverageSummary)}),
       testAssets:assets, verifiedFiles:[...verifiedFiles], dynamicFiles:[...dynamicFiles],
       retainedDynamicFiles:[...retained], incompleteEvidence:retained.size>0 || Boolean(missingObservation),
       selectorCount,runtimeSelectorIds,selectorFileCount:selectors?.length,selectorsTruncated:scan?.testSelectors?.truncated,
@@ -625,6 +680,7 @@ export function registrationPlan(snapshot, previous = null) {
   const unassigned = dependencies.filter(row => !row.componentIds.length);
   return {...patrolReport(snapshot,previous,review),mode:'registration-plan',
     scope:{sourceCount:scan?.sources?.length ?? null,testCount:scan?.tests?.length ?? null,
+      ...(scope.analysis && {analysis:scope.analysis}),...(scope.coverage && {coverage:scope.coverage}),
       selectorCount:scope.selectorCount ?? null,
       knownMissingSelectors,
       missingSelectors:scope.truncated || scope.selectorsTruncated || incomplete ? null : knownMissingSelectors,

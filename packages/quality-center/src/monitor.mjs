@@ -8,7 +8,7 @@ import {repositoryId} from '@quality-center/contract';
 
 const filename='.quality-monitor';
 const statuses=['ready','review','failed','missing','unavailable','incomplete','stale','error',
-  'unconfigured','inactive','catalog-invalid','catalog-changed','checkout-required','unverified'];
+  'unconfigured','inactive','catalog-invalid','catalog-changed','checkout-required','report-required','unverified'];
 const count=n=>Number.isSafeInteger(n) && n>=0;
 const date=s=>typeof s==='string' && new Date(s).toISOString()===s;
 function check(valid) {
@@ -28,7 +28,7 @@ function project({repository,status,previousStatus,access,action,headSha,runId,p
   check(repositoryId(repository) && repository.length<=256 && statuses.includes(status));
   check(previousStatus===undefined || statuses.includes(previousStatus));
   check(['observe-only','configured','none'].includes(access));
-  check(action===undefined || ['collected','reused','checked'].includes(action));
+  check(action===undefined || ['collected','reused','checked','imported'].includes(action));
   check(headSha===undefined || (typeof headSha==='string' && /^[0-9a-f]{40}$/.test(headSha)));
   check(runId===undefined || (typeof runId==='string' && /^[\w][\w.-]{0,127}$/.test(runId)));
   check(passed===undefined && total===undefined || count(passed) && count(total) && passed<=total);

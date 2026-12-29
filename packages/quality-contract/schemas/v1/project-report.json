@@ -103,10 +103,34 @@
         }}
       }
     },
+    "metric": {
+      "type": "object", "required": ["covered","total"],
+      "properties": {
+        "covered": {"type":"integer","minimum":0,"maximum":1000000000},
+        "total": {"type":"integer","minimum":0,"maximum":1000000000}
+      }
+    },
+    "coverage": {
+      "type":"object", "required":["repository","headSha","runId","reports"],
+      "properties": {
+        "repository":{"$ref":"#/$defs/repo"}, "headSha":{"$ref":"#/$defs/sha"}, "runId":{"$ref":"#/$defs/id"},
+        "reports":{"type":"array","minItems":1,"maxItems":64,"items":{
+          "type":"object","required":["tool","files"],"properties":{
+            "tool":{"type":"string","pattern":"^[\\w][\\w.: +@-]{0,79}$"},
+            "files":{"type":"array","minItems":1,"maxItems":2048,"items":{
+              "type":"object","required":["file","lines"],"properties":{
+                "file":{"$ref":"#/$defs/path"},"lines":{"$ref":"#/$defs/metric"},"branches":{"$ref":"#/$defs/metric"}
+              }
+            }}
+          }
+        }}
+      }
+    },
     "governance": {
       "type": "object",
       "properties": {
         "tracked": {"$ref": "#/$defs/tracked"}, "scan": {"$ref": "#/$defs/scan"},
+        "coverage": {"$ref": "#/$defs/coverage"},
         "observations": {"type": "array", "items": {
           "type": "object",
           "required": ["repository", "headSha", "assemblyId", "componentId", "host", "profile", "status", "evidence", "observedAt"],
@@ -132,6 +156,19 @@
           "type": "object", "required": ["path", "plugins"],
           "properties": {"path": {"$ref": "#/$defs/path"}, "plugins": {"type": "array", "items": {"$ref": "#/$defs/path"}}}
         }},
+        "analysis": {
+          "type": "object", "required": ["mode", "parsed", "reused"],
+          "properties": {
+            "mode": {"enum": ["full","incremental","unchanged"]},
+            "baseSha": {"$ref": "#/$defs/sha"}, "changedFiles": {"$ref": "#/$defs/count"},
+            "parsed": {"$ref": "#/$defs/count"}, "reused": {"$ref": "#/$defs/count"}
+          },
+          "if": {"properties": {"mode": {"const":"full"}}},
+          "then": {"properties": {"baseSha":false,"changedFiles":false,"reused":{"const":0}}},
+          "else": {"required": ["baseSha","changedFiles"],
+            "if": {"properties": {"mode": {"const":"unchanged"}}},
+            "then": {"properties": {"changedFiles":{"const":0}}}}
+        },
         "testSelectors": {
           "type": "object", "required": ["files", "truncated"],
           "properties": {

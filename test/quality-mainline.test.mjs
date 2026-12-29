@@ -45,7 +45,7 @@ function project(t) {
     const result=spawnSync(process.execPath,[cli,...args,'--directory',directory],
       {cwd:root,encoding:'utf8',env:{...env,PATH:dir+':'+env.PATH}});
     assert.equal(result.status,exit,result.stderr+result.stdout.slice(0,1500));
-    return JSON.parse(result.stdout);
+    return exit===2 ? result.stderr : JSON.parse(result.stdout);
   }
   const sync = (mode,exit)=>invoke(['sync','--config',config,'--mode',mode],exit).projects[0];
   return {commit,advertise,catalog,sync,invoke,directory,root};
@@ -162,4 +162,66 @@ test('绑定变更、通过证据消失和运行失败仍能区分，显式声�
   const missing=sync('collect',1);
   assert.equal(missing.status,'review');
   assert.equal(missing.findings,1);
+});
+
+test('主线同步共用静态索引，强制全扫不复用整轮，纯刷新不写索引',t=>{
+  const {commit,invoke,directory,root}=project(t);
+  const index=join(directory,'..','scan');
+  const sync=(mode,extra=[],status=0)=>invoke(['sync','--mode',mode,'--config',join(root,'..','projects.json'),
+    '--index',index,...extra],status).projects[0];
+  const head=commit();
+  sync('refresh',[],1);
+  assert.equal(existsSync(index),false);
+  const initial=sync('collect');
+  assert.equal(initial.analysis.mode,'full');
+  assert.equal(sync('collect').action,'reused');
+  const forced=sync('collect',['--full']);
+  assert.notEqual(forced.runId,initial.runId);
+  assert.equal(forced.analysis.reused,0);
+  assert.equal(sync('retest').analysis.mode,'unchanged');
+  commit({fail:true});
+  const failed=sync('collect',[],1);
+  assert.equal(failed.analysis.mode,'incremental');
+  assert.equal(failed.analysis.baseSha,head);
+  assert.equal(failed.passed,0);
+});
+
+test('报告接管只读取指定回执，按版本和摘要入库，复测缺新报告时不启动本地测试或覆盖完整轮次', t=>{
+  const {root,commit,invoke,directory,advertise}=project(t);
+  const dir=join(root,'..'), config=join(dir,'report-projects.json'), report=join(dir,'incoming.json');
+  const row={repository,root,catalog:'checkout/quality.json',report:'incoming.json'};
+  const setup=p=>writeFileSync(config,JSON.stringify({schemaVersion:1,projects:[p]}));
+  setup(row);
+  const sync=(mode,exit=0)=>invoke(['sync','--config',config,'--mode',mode],exit).projects[0];
+  const head=commit();
+  assert.equal(sync('collect',1).status,'report-required');
+  const first=invoke(['collect','--round','mainline','--catalog','quality.json','--whole-files']);
+  writeFileSync(report,JSON.stringify(first));
+  assert.equal(sync('refresh',1).status,'missing');
+  const accepted=sync('collect');
+  assert.equal(accepted.action,'imported');
+  assert.equal(accepted.runId,first.runId);
+  assert.equal(sync('collect').action,'reused');
+  assert.equal(sync('retest',1).status,'report-required');
+  assert.equal(sync('refresh').runId,first.runId);
+  const next=invoke(['collect','--round','mainline','--catalog','quality.json','--whole-files']);
+  writeFileSync(report,JSON.stringify(next));
+  assert.equal(sync('retest').runId,next.runId);
+  for (const stale of [first,{...next,catalogDigest:'c'.repeat(64)},{...next,round:{kind:'development'}},
+    {...next,dirty:true},{...next,files:[]},{...next,headSha:'1'.repeat(40)},{...next,round:{...next.round,branch:'another'}}]) {
+    writeFileSync(report,JSON.stringify(stale));
+    assert.equal(sync('collect',1).status,'report-required');
+    assert.equal(sync('refresh').runId,next.runId);
+  }
+  writeFileSync(report,JSON.stringify(next));
+  advertise('2'.repeat(40));
+  assert.equal(sync('collect',1).status,'report-required');
+  assert.equal(invoke(['overview']).projects.length,0);
+  advertise(head);
+  assert.equal(sync('refresh').runId,next.runId);
+  for (const invalid of [{...row,catalog:undefined},{...row,observations:'host.json'},{...row,report:''}]) {
+    setup(invalid);
+    assert.match(invoke(['sync','--config',config],2),/请配置/);
+  }
+  assert.ok(existsSync(directory));
 });

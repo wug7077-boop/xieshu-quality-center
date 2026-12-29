@@ -26,6 +26,16 @@ export function checkout(root) {
     dirty: !!git(root, 'status', '--porcelain').trim()};
 }
 
+export function isAncestor(root, before, after) {
+  if (![before,after].every(sha => /^[a-f0-9]{40}$/.test(sha))) return false;
+  try {
+    git(root,'merge-base','--is-ancestor',before,after);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Read-only local mainline inspection. Never fetch, pull, checkout, or acquire optional index locks.
 // Linked worktrees and non-default branches never impersonate the local mainline.
 export function inspectLocalMainline(root, {repository, defaultBranch = null, remoteHeadSha = null} = {}) {

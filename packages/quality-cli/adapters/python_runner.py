@@ -12,9 +12,20 @@ import sys
 import unittest
 
 
-def selectors(file, source):
+def imports(tree):
+    refs = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            refs.update((alias.name, "") for alias in node.names)
+        if isinstance(node, ast.ImportFrom):
+            module = "." * node.level + (node.module or "")
+            refs.update((module, alias.name) for alias in node.names)
+    return sorted(refs)
+
+
+def selectors(tree):
     declarations = {}
-    for cls in ast.parse(source, file).body:
+    for cls in tree.body:
         if not isinstance(cls, ast.ClassDef):
             continue
         for method in cls.body:
@@ -55,7 +66,7 @@ class Receipt(unittest.TestResult):
 
 
 def collect(file, cases, whole_files):
-    lines = selectors(file, Path(file).read_bytes())
+    lines = selectors(ast.parse(Path(file).read_bytes(), file))
     sys.path.insert(0, str(Path.cwd()))
     name = ".".join(Path(file).with_suffix("").parts)
     spec = importlib.util.spec_from_file_location(name, file)
@@ -88,6 +99,7 @@ def collect(file, cases, whole_files):
     receipt = {"file": file, "success": result.wasSuccessful() and not loader.errors, "results": rows}
     if whole_files and not result.skipped and not result.expectedFailures:
         receipt["wholeFile"] = True
+        receipt["enumerated"] = result.testsRun
     return receipt
 
 
@@ -99,12 +111,17 @@ def main():
         skipped = []
         inventory = request.get("inventory")
         digests = {}
+        references = {}
         for file in request["files"]:
             try:
                 source = Path(file).read_bytes()
-                declarations = selectors(file, source)
+                tree = ast.parse(source, file)
                 if inventory:
                     digests[file] = hashlib.sha256(source).hexdigest()
+                    references[file] = imports(tree)
+                if request.get("sources"):
+                    continue
+                declarations = selectors(tree)
                 for name, lines in declarations.items():
                     for _ in range(len(lines) if inventory else 1):
                         tests.append({"file": file, "name": name})
@@ -113,6 +130,7 @@ def main():
         if inventory:
             output["skipped"] = skipped
             output["digests"] = digests
+            output["imports"] = references
         output["tests"] = tests
     else:
         output["receipt"] = collect(request["file"], request["cases"], request["wholeFiles"])

@@ -34,6 +34,24 @@ function architectureOf(model, repository, headSha) {
   return {repository, headSha, nodes, edges};
 }
 
+function normalizeCoverage({repository,headSha,runId,reports},sources) {
+  const available = new Set(sources);
+  requireRecord(id(runId) && Array.isArray(reports) && reports.length > 0 && reports.length <= 64 &&
+    unique(reports.map(r=>r.tool)), 'coverage.reports');
+  const metric = ({covered,total}) => {
+    requireRecord([covered,total].every(n=>Number.isSafeInteger(n) && n >= 0 && n <= 1e9) && covered <= total,'coverage.count');
+    return {covered,total};
+  };
+  return {repository,headSha,runId,reports:reports.map(({tool,files})=>{
+    requireRecord(typeof tool === 'string' && /^[\w][\w.: +@-]{0,79}$/.test(tool) &&
+      Array.isArray(files) && files.length > 0 && files.length <= 2048, 'coverage.tool');
+    return {tool,files:files.map(({file,lines,branches})=>{
+      requireRecord(available.delete(file),'coverage.file');
+      return {file,lines:metric(lines),...(branches !== undefined && {branches:metric(branches)})};
+    })};
+  })};
+}
+
 export function governanceOf(value, catalog, headSha) {
   requireRecord(value && typeof value === 'object' && !Array.isArray(value));
   const {tracked, observations, scan} = value;
@@ -79,6 +97,15 @@ export function governanceOf(value, catalog, headSha) {
       requireRecord(Array.isArray(files) && files.length === count && unique(files) && files.every(relativeFile));
       out.scan[kind] = files;
     }
+    if (scan.analysis !== undefined) {
+      const {mode,baseSha,parsed,reused,changedFiles} = scan.analysis;
+      const count = n => Number.isSafeInteger(n) && n >= 0;
+      requireRecord(count(parsed) && count(reused) && parsed + reused <= sourceCount + testCount &&
+        (mode === 'full' ? baseSha === undefined && changedFiles === undefined && reused === 0 :
+          sha(baseSha) && count(changedFiles) && (mode === 'unchanged' ? headSha === baseSha && changedFiles === 0 :
+            mode === 'incremental' && headSha !== baseSha)), 'scan.analysis');
+      out.scan.analysis = {mode,parsed,reused,...(baseSha && {baseSha,changedFiles})};
+    }
     if (scan.testSelectors !== undefined) {
       const {files,truncated} = scan.testSelectors;
       const tracked = new Set(out.scan.tests);
@@ -97,6 +124,10 @@ export function governanceOf(value, catalog, headSha) {
         return {file,count,matched,ambiguous,...(selectorDigest ? {selectorDigest} : {}),...(dynamicDigest && {dynamicDigest})};
       })};
     }
+  }
+  if (value.coverage !== undefined) {
+    requireRecord(value.coverage?.repository === catalog.repository && value.coverage.headSha === headSha,'coverage.revision');
+    out.coverage = normalizeCoverage(value.coverage,out.scan?.sources);
   }
   return out;
 }
@@ -223,6 +254,9 @@ export function normalizeSnapshot(data, {verifyPacked} = {}) {
   const dependencies = dependencyList(data.dependencies ?? data.catalog.dependencies ?? [],
     data.mode === 'project-report' ? known : null);
   const unresolvedDependencies = dependencyList(data.unresolvedDependencies ?? [], known);
+  if (data.governance?.coverage !== undefined) {
+    requireRecord(!dirty && !checkoutChanged && data.governance.coverage?.runId === runId,'coverage.runId');
+  }
   return {schemaVersion, mode: data.mode, runId, headSha, startedAt, node, dirty, checkoutChanged, dependencies,
     ...(unresolvedDependencies.length ? {unresolvedDependencies} : {}),
     ...(data.governance === undefined ? {} : {governance: governanceOf(data.governance, catalog, headSha)}),

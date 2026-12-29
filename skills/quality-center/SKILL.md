@@ -19,7 +19,8 @@ disable-model-invocation: true
 ## 发现与登记
 
 - 看项目原有测试命令、关键流程、历史回归和已有清单。默认清单为目标仓的 `.quality-center/project.json`，也可用 `--catalog FILE` 指定可版本管理的位置。显式路径相对调用目录。保留已有 ID，勿因改名重复登记。
-- 在受信任的测试中心环境运行 `quality-center discover --adapter node` 或 `--adapter python`，获取静态建议。前者定位顶层 node:test，后者定位标准库 unittest。仅发现不执行项目测试。发现条数不能当成保护条数。核对 plan 中的扫描范围、组件候选、装配文件和模板建议。
+- 在受信任的测试中心环境运行 `quality-center discover --root "$ROOT" --index "$INDEX" --full`，从 Git 跟踪文件识别 node:test 和 unittest，混合项目使用 `mixed`。`INDEX` 放在仓外。后续扫描省略 `--full`，核对 `index.changes`、`plan.scope`、`plan.ownership` 和 `plan.relations`。扫描阶段不执行项目测试，发现条数不能当成保护条数。
+- 用 `init --from-scan --root "$ROOT" --catalog "$CATALOG"` 建立外置初稿。优先核实同一提交的架构模块，无架构文件时审查目录建议。核对未归属、多个归属、空模块和测试辅助文件，导入关系只能提示可能的使用方。
 - 首次接入用 `quality-center init --adapter node`（或 python）建空清单，有已核对的同仓模板可追加 `--template FILE`。只补充有证据的映射。按项目语言命名组件类型，描述它提供的能力、使用者、依赖、异常和边界。无可靠断言时保留未映射行为。避免收录密钥、环境变量、私有地址和业务数据。
 - 保留清单中的仓库及提交标识。项目可填 `title` 和产品 `version`，行为可填 `title` 和可追溯的缺陷来源 `defect`。组件用 `id,title,type,version,attributes,paths,dependsOn`，后五项可选，属性为字符串字典，内部依赖指向被使用方 ID。行为用 `id,feature,version,expect,variant,componentIds,interfaces`，版本从 1 开始，业务场景取 normal、error、boundary 或 recovery，技术回归用 technical。用例用 `id,level,file,name,behaviorIds`。本地仅执行 L0/L1，按仓库相对路径和精确标题或 ClassName.test_method 定位。完整例子见测试中心 `examples/quality/python/quality.json`、`examples/quality/tunnel/pilots/tunnel.json`。其他技术栈按测试中心 `docs/how-to/quality-onboarding.md` 导入 project-report，沿用项目原有运行器。
 - 按接入范围组合 `--templates`，在 quality 登记框架、环境、规则与基线来源，补充责任、contracts 与 assemblies。只有项目明确共用的接口才填写相同 sharedKey。按清单问题 ID 在 quality.tracking 登记负责人和工单。
@@ -39,7 +40,7 @@ quality-center impact --report "$RUN" --directory "$CENTER"
 quality-center publish --catalog .quality-center/project.json --report "$RUN" --directory "$CENTER" --offline
 ```
 
-`PLAN` 指向新文件。按规划中的场景、测试文件、源码和依赖逐项核实。在项目内用 discover 定位未登记测试，勿上传这些测试名称。混合清单中 L2/L3 需要外部运行器回执，本地分片仅接受 L0/L1。
+`PLAN` 指向新文件。按规划中的场景、测试文件、源码和依赖逐项核实。在项目内用 discover 定位未登记测试，勿上传这些测试名称。混合清单中 L2/L3 需要外部运行器回执，本地分片仅接受 L0/L1。带本地盘点的完整报告用 `doctor --report "$RUN"` 对照受测检出。运行覆盖率按工具和实测文件分别汇报。外部报告接管可在 `projects.json` 为目标项目同时指定 `catalog` 和 `report`，见[接入与复测](../../docs/how-to/quality-sync.md#两种采集来源)。
 
 可用 `--observations FILE` 附上同仓同提交的装配观测。配置文件和模拟测试都不能证明目标环境已启用。用 `quality-center overview --directory "$CENTER"` 查看各仓主线巡检、缺证项目及共享接口。离线复查指定原件时才使用 `--previous`。可用 `--contract ID`、`--component ID` 或 `--dependency pypi/ujson` 追踪使用方。publish 只导入本地快照。doctor 或 collect 返回 1 时核对具体缺口和有效报告，返回 2 时处理输入或环境错误。报告注明实际提交、运行号、通过数、缺口和建议复测范围。项目自报、独立基线、历史回放、正式交付检查各自取证，不能用本轮报告更新独立保护标准。
 

@@ -25,7 +25,8 @@ node bin/quality-center.mjs serve --directory "$center"
 | 使用场景 | 项目需要提供的内容 | 入口 |
 | --- | --- | --- |
 | 已有 Go、Java、Python 等测试流水线 | v1 清单、项目报告 | [契约包与跨语言示例](packages/quality-contract/README.md) |
-| 希望直接采集 Node.js 或 Python 用例 | 可信 Git 检出、经复核的清单 | [发现、登记、采集和 CI](docs/how-to/quality-onboarding.md) |
+| 接管已有项目，保留仓库原貌 | 干净 Git 检出、仓外清单和可选的本机索引 | [全量与增量扫描](docs/how-to/quality-onboarding.md#全量与增量扫描) |
+| 希望直接采集 Node.js、Python 或两者混合的用例 | 可信 Git 检出、经复核的清单 | [发现、登记、采集和 CI](docs/how-to/quality-onboarding.md) |
 | 管理多项目证据 | 为同一个中心目录逐份导入，或维护显式项目列表 | [工作台](docs/how-to/quality-center.md) · [持续巡检](docs/how-to/quality-sync.md) |
 | 嵌入其他平台 | 按需提供 HTTP 挂载、名册、进度或整改能力 | [宿主接入](docs/how-to/quality-host.md) |
 

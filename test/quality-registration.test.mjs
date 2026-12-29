@@ -275,3 +275,32 @@ test('两轮同一用例 ID 改绑另一选择器时，完整通过证据也需�
   assert.equal(result.status,'attention');
   assert.match(caseChangeText(result.caseChanges), /改名或改绑 1/);
 });
+
+test('按组件和工具核对实测文件，空白范围保持缺测，登记规划单列静态与运行统计', async ()=>{
+  const {componentCoverage}=await import('@quality-center/workbench/governance');
+  const {runtimeCoverage}=await import('@quality-center/workbench/portfolio');
+  const data=sample();
+  Object.assign(data.governance.scan,{
+    sourceCount:4,sources:['src/new.py','src/empty.py','src/blind.py','src2/main.js'],
+    analysis:{mode:'full',parsed:5,reused:0},
+  });
+  data.governance.coverage={repository:data.catalog.repository,runId:data.runId,headSha:data.headSha,reports:[
+    {tool:'Python',files:[{file:'src/new.py',lines:{covered:1,total:5},branches:{covered:0,total:0}},
+      {file:'src/empty.py',lines:{covered:0,total:5}}]},
+    {tool:'V8',files:[{file:'src2/main.js',lines:{covered:1,total:1}}]},
+  ]};
+  const snapshot=normalizeSnapshot(data);
+  const scope=registrationPlan(snapshot).scope;
+  assert.deepEqual(scope.analysis,data.governance.scan.analysis);
+  assert.equal(scope.coverage.length,2);
+  const partial=componentCoverage(snapshot,['src','src/new.py']);
+  assert.equal(partial.sourceCount,3);
+  assert.deepEqual(partial.unmeasured,['src/blind.py']);
+  assert.deepEqual(partial.coverage[0].lines,{covered:1,total:10});
+  assert.equal(partial.coverage.length,1);
+  assert.match(runtimeCoverage(partial),/10\.00%/);
+  assert.match(runtimeCoverage(partial),/src\/blind\.py/);
+  const empty=componentCoverage(snapshot,['src/blind.py']);
+  assert.match(runtimeCoverage(empty),/未测量/);
+  assert.doesNotMatch(runtimeCoverage(empty),/0\.00%/);
+});

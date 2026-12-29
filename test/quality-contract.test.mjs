@@ -230,3 +230,35 @@ test('清单中的依赖使用方不能在报告中被移除或换绑，允许�
   assert.throws(() => check({...data,dependencies:[{...measured,componentIds:['alarms']}]}), /依赖/);
   assert.throws(() => check({...data,dependencies:[measured],unresolvedDependencies:[original]}), /依赖/);
 });
+
+test('运行覆盖率按受测版本、轮次和盘点文件校验，分母限于实测范围且不能重复计入', async ()=>{
+  const {validateReport}=await import('@quality-center/contract');
+  const {auditProject}=await import('@quality-center/workbench/governance');
+  const data=externalReport();
+  const a={file:'alarms.go',lines:{covered:4,total:6},branches:{covered:1,total:2},stdout:'discard'};
+  const b={file:'lib.go',lines:{covered:0,total:3}};
+  data.governance={
+    scan:{sourceCount:3,testCount:1,truncated:false,components:[],assemblies:[],
+      sources:['alarms.go','lib.go','other.go'],tests:['alarm_test.go']},
+    coverage:{repository:data.catalog.repository,runId:data.runId,headSha:data.headSha,
+      reports:[{tool:'go test',files:[a,b]}]},
+  };
+  const row=validateReport(data);
+  assert.ok(!JSON.stringify(row.governance).includes('discard'));
+  assert.deepEqual(auditProject(row).scope.coverage,[{tool:'go test',files:2,lines:{covered:4,total:9},
+    branchFiles:1,branches:{covered:1,total:2}}]);
+  for (const change of [
+    r=>r.headSha='f'.repeat(40), r=>r.runId='another', r=>r.dirty=true, r=>r.checkoutChanged=true,
+    r=>r.governance.coverage.repository='other/project', r=>r.governance.coverage.reports[0].files.push(a),
+    r=>r.governance.coverage.reports.push({tool:'another',files:[b]}),
+    r=>r.governance.coverage.reports[0].files[0].lines.covered=7,
+    r=>r.governance.coverage.reports[0].files[1].lines.total=-1,
+    r=>r.governance.coverage.reports[0].files[0].file='alarm_test.go',
+    r=>r.governance.coverage.reports[0].files[0].file='outside.go',
+    r=>r.governance.coverage.reports[0].files[0].branches.total=0.5,
+    r=>delete r.governance.scan.sources,
+  ]) {
+    const copy=structuredClone(data);change(copy);
+    assert.throws(()=>validateReport(copy));
+  }
+});

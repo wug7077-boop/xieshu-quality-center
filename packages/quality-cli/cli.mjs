@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
-import { schemaVersion, validateCatalog, catalogDigest, templates, governanceOf } from '@quality-center/contract';
+import { schemaVersion, validateCatalog, validateReport, catalogDigest, templates, governanceOf, localSelectorFiles } from '@quality-center/contract';
 import { evidenceAdapter } from '@quality-center/workbench/evidence';
 import { validateFiles } from '@quality-center/contract/cli';
 import { requireQualityHost } from '@quality-center/runtime/host';
@@ -13,9 +13,12 @@ import { regressionPlan, businessProtection } from '@quality-center/workbench/im
 import { deliveryFor, isEarlier, previousFor, recordIssues, roundKind, roundLabels } from '@quality-center/workbench/projection';
 import { auditProject, patrolReport, qualityPortfolio, registrationPlan, reviewSnapshot } from '@quality-center/workbench/governance';
 import { dataFreshness, issueTrackingPortfolio } from '@quality-center/workbench/issue-tracking';
-import { scanProject } from './scan.mjs';
+import { scanProject, trackedEntries } from './scan.mjs';
+import { componentPlan } from './components.mjs';
+import { scanIndex } from './scan-index.mjs';
+import { importSuggestions } from './imports.mjs';
 import { assessmentDigests, normalizeBusinessBaseline, normalizeSnapshot, readQualityRecords } from '@quality-center/workbench/records';
-import { collect, discover, registrationInventory, selectorInventory, validateSelectors } from './adapters/index.mjs';
+import { collect, discover, registrationInventory, validateSelectors } from './adapters/index.mjs';
 import { registrationDraft, registerDraft, registerRules, verifyRegistrationFiles } from './enrollment.mjs';
 import { architecture, checkout, trackedFiles } from './checkout.mjs';
 import { ciPlan, bindPlan, shardReceipt, mergeShards, verifyDeliveryCheckout } from './ci.mjs';
@@ -26,10 +29,10 @@ import { readDependencies, mergeDependencies } from './dependencies.mjs';
 const usage = [
   'quality-center --version',
   'quality-center validate [--catalog FILE] [--report FILE]',
-  'quality-center init [--root DIR] [--adapter node|python] [--template FILE] [--templates node,module,plugin] [--catalog FILE]',
-  'quality-center discover [--root DIR] [--adapter node|python] [--output FILE]',
+  'quality-center init [--root DIR] [--adapter node|python|mixed] [--template FILE | --from-scan] [--templates node,module,plugin] [--catalog FILE]',
+  'quality-center discover [--root DIR] [--adapter node|python|mixed] [--catalog FILE] [--output FILE]',
   'quality-center enroll [--root DIR] [--catalog FILE] [--review FILE | --rules FILE] --output FILE',
-  'quality-center doctor [--root DIR] [--catalog FILE] [--observations FILE]',
+  'quality-center doctor [--root DIR] [--catalog FILE] [--observations FILE] [--report FILE]',
   'quality-center ci-plan --catalog FILE --repository OWNER/REPO --head SHA --trigger pull_request|approved_retest|merge_group --run ID --runtime LABEL [--delivery FILE [--pr NUMBER]] [--shards N] [--root DIR] --output FILE',
   'quality-center ci-merge --plan FILE --catalog FILE --receipts DIR --output FILE',
   'quality-center self --output FILE [--round development|mainline] [--directory DIR]',
@@ -53,16 +56,17 @@ const usage = [
   'quality-center mcp [--directory DIR]（只读标准输入输出）',
   'quality-center publish [--report FILE [--catalog FILE] [--delivery-digest SHA256]] [--links FILE] [--business FILE] [--experiment FILE] [--shadow FILE] [--verification FILE] [--assessment FILE] [--directory DIR] [--offline]',
   '默认清单在目标仓 .quality-center/project.json。显式文件路径相对调用目录。publish 只写本机测试中心。',
+  'discover、init --from-scan、doctor、enroll、collect、sync 支持 --index DIR 复用静态解析，--full 强制重建。索引目录在目标仓之外。',
   'self、onboard、名册同步和整改委派需要注册对应的宿主能力。独立巡检使用 sync --config FILE。',
   '仅在可信检出执行 collect。退出码 1 表示有待复核项，2 表示操作失败。',
 ].join('\n');
 const options = {
-  init: ['root', 'catalog', 'adapter', 'template', 'templates'], discover: ['root', 'adapter', 'output'],
+  init: ['root', 'catalog', 'adapter', 'template', 'templates','from-scan'], discover: ['root', 'adapter', 'catalog','output'],
   enroll: ['root','catalog','review','rules','output'],
   'ci-plan': ['root','catalog','repository','head','trigger','run','runtime','shards','delivery','pr','output'],
   'ci-merge': ['plan','catalog','receipts','output'],
   self: ['output','round','directory'],
-  doctor: ['root', 'catalog', 'observations'], collect: ['whole-files','jobs','round','ci-plan','shard','root', 'catalog', 'interfaces', 'observations', 'output','directory'],
+  doctor: ['root', 'catalog', 'observations','report'], collect: ['whole-files','jobs','round','ci-plan','shard','root', 'catalog', 'interfaces', 'observations', 'output','directory'],
   business: ['report','baseline','previous','component','contract','dependency','directory','output'],
   impact: ['report', 'previous', 'component', 'contract', 'dependency', 'directory'],
   plan: ['report','previous','directory','output'], overview: ['directory','kind'], mcp: ['directory'], serve: ['directory', 'port'],
@@ -72,6 +76,7 @@ const options = {
   patrol: ['report','previous','directory','output'],
   publish: ['catalog','links','delivery-digest','business','verification','report', 'experiment', 'shadow', 'assessment', 'directory', 'offline'],
 };
+for (const name of ['discover','init','doctor','enroll','collect','sync']) options[name].push('index','full');
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const show = value => console.log(JSON.stringify(value, null, 2));
 function save(file, value) {
@@ -80,12 +85,13 @@ function save(file, value) {
   writeFileSync(file, (Buffer.byteLength(pretty) >= 2 ** 20 ? JSON.stringify(value) : pretty) + '\n', {flag: 'wx'});
 }
 
-function adapterOf(root, selected) {
+function adapterOf(entries, selected) {
   if (selected) return selected;
-  const node = existsSync(path.join(root, 'package.json'));
-  const python = ['pyproject.toml', 'requirements.txt', 'setup.py'].some(name => existsSync(path.join(root, name)));
-  if (node === python) throw new Error('请使用 --adapter node 或 --adapter python 指明采集方式');
-  return node ? 'node' : 'python';
+  const paths = [...entries.keys()];
+  const node = paths.some(file => localSelectorFiles.node.test(file) || /^(?:[\w-]+\/)?package\.json$/.test(file));
+  const python = paths.some(file => localSelectorFiles.python.test(file) || ['pyproject.toml','requirements.txt','setup.py'].includes(file));
+  if (!node && !python) throw new Error('请使用 --adapter node、python 或 mixed 指明采集方式');
+  return node && python ? 'mixed' : node ? 'node' : 'python';
 }
 
 function mappings(catalog) {
@@ -109,7 +115,11 @@ function executionScope({cases}) {
   return {localIds,externalIds,byLevel};
 }
 
-function saveReport(report, output, missing = []) {
+function auditNeedsReview(catalog,audit) {
+  return Boolean(audit.scope.truncated || audit.scope.selectorsTruncated || (catalog.quality && audit.findings.length));
+}
+
+function saveReport(report, output, missing = [], index) {
   const {catalog,headSha,runId,files} = report;
   const {unmapped,unlinked} = mappings(catalog);
   const audit = auditProject(report);
@@ -117,9 +127,9 @@ function saveReport(report, output, missing = []) {
   const unresolvedDependencies = (report.unresolvedDependencies ?? []).map(item => item.name);
   const needsReview = Boolean(report.dirty || report.checkoutChanged || !catalog.cases.length ||
     unmapped.length || unlinked.length || missing.length || unresolvedDependencies.length ||
-    (catalog.quality && audit.findings.length) || passed !== catalog.cases.length || files.some(row => !row.success));
+    auditNeedsReview(catalog,audit) || passed !== catalog.cases.length || files.some(row => !row.success));
   const summary = {repository:catalog.repository,headSha,runId,kind:roundKind(report),audit,requested:catalog.cases.length,passed,
-    execution:executionScope(catalog),needsReview,unresolvedDependencies,unmapped,unlinked,missing};
+    execution:executionScope(catalog),needsReview,unresolvedDependencies,unmapped,unlinked,missing,index};
   save(output,{...report,summary});
   if (output) show(summary);
   if (needsReview) process.exitCode = 1;
@@ -137,7 +147,7 @@ function inspect(root, catalog, adapter, revision) {
     return !existsSync(full) || realpathSync(full) !== full;
   });
   return {...revision, adapter, components: catalog.components.length, cases: catalog.cases.length,
-    execution, unmapped, unlinked, missing, needsReview: !!(revision.dirty || execution.externalIds.length || !catalog.cases.length ||
+    execution, unmapped, unlinked, missing, needsReview: !!(revision.dirty || !catalog.cases.length ||
       missing.length || unmapped.length || unlinked.length)};
 }
 
@@ -184,7 +194,7 @@ export async function runQualityCli([action, ...args], { host, defaultCenterDir 
   }
   if (!Object.hasOwn(options, action)) throw new Error(usage);
   let {values,tokens} = parseArgs({args, tokens:true, options: Object.fromEntries(options[action].map(key =>
-    [key, {type: ['offline','whole-files'].includes(key) ? 'boolean' : 'string'}]))});
+    [key, {type: ['offline','whole-files','from-scan','full'].includes(key) ? 'boolean' : 'string'}]))});
   if (action==='publish' && new Set(tokens.map(t=>t.name)).size !== tokens.length) {
     throw new Error('导入选项不能重复');
   }
@@ -297,39 +307,83 @@ export async function runQualityCli([action, ...args], { host, defaultCenterDir 
     verifyDeliveryCheckout(root,plan);
     return save(values.output,plan);
   }
+  const scope = {};
+  const tracked = trackedEntries(root,scope);
+  async function inventoryOf(adapter,catalog) {
+    const cache = scanIndex({root,revision,entries:tracked,adapter,index:values.index,full:values.full});
+    const plan = scanProject(root,adapter,tracked,cache,scope);
+    const selection = action === 'discover' ? {cases:[]} : catalog ?? {cases:[]};
+    const {inventory,candidates} = await registrationInventory({root,adapter,catalog:selection,tests:plan.tests,cache});
+    const scanned = new Set([...inventory.files.map(row=>row.file),...scope.testFilesWithoutParser]);
+    for (const file of plan.tests) if (!scanned.has(file)) scope.issues.push({file,reason:'selector-unavailable'});
+    const index = cache.finish(plan.truncated || inventory.truncated,catalog);
+    return {plan,inventory,candidates,index,facts:cache.facts};
+  }
   if (action === 'discover') {
-    const adapter = adapterOf(root, values.adapter);
-    const found = await discover({root, adapter});
-    const plan = scanProject(root, adapter);
+    const catalog = values.catalog === undefined ? undefined : read(file);
+    const adapter = adapterOf(tracked, values.adapter ?? catalog?.adapter);
+    if (catalog) inspect(root,catalog,adapter,revision);
+    const {plan,inventory,candidates,index,facts} = await inventoryOf(adapter,catalog);
+    plan.truncated ||= inventory.truncated;
+    const key = row => JSON.stringify([row.file,row.name]);
+    const registered = new Set(catalog?.cases.map(key));
+    const discovered = new Set(candidates.map(key));
+    const selector = ({file,name,occurrences}) => ({file,name,occurrences});
+    const pending = catalog && candidates.filter(row=>!registered.has(key(row))).map(selector);
+    plan.registration = {
+      unregistered:pending?.length ?? null,
+      ...(catalog && {candidates:pending,unmatched:catalog.cases
+        .filter(row=>localCase(row) && !discovered.has(key(row))).map(({id,file,name})=>({id,file,name}))}),
+      ambiguous:candidates.filter(row=>row.occurrences>1).map(selector),
+      dynamicFiles:inventory.files.filter(row=>row.dynamicDigest).map(row=>row.file),
+    };
+    const found = await discover({root, adapter, tracked, selectors:candidates.map(({file,name}) => ({file,name}))});
     const guidance = plan.templates.map(id => ({id, action:templates[id]}));
-    return save(values.output, {...revision, adapter, ...found, plan:{...plan, guidance}});
+    const ownership = componentPlan(root,revision,tracked,plan.sources,catalog);
+    const relations = importSuggestions(plan.sources,plan.tests,catalog?.components ?? ownership.suggestions,facts);
+    if (ownership.architecture.status === 'available') found.components = ownership.suggestions;
+    return save(values.output, {...revision, adapter, ...found, plan:{...plan, ...ownership, relations, scope, guidance},index});
   }
   if (action === 'init') {
+    if (values.template && values['from-scan']) throw new Error('只能选择模板或扫描初稿');
+    if (!values['from-scan'] && (values.index !== undefined || values.full)) throw new Error('初始化时使用扫描索引需要 --from-scan');
     const template = values.template && read(values.template);
-    const adapter = adapterOf(root, values.adapter ?? template?.adapter);
+    const adapter = adapterOf(tracked, values.adapter ?? template?.adapter);
     const catalog = template ? {...template, adapter} : {schemaVersion: 1, repository: revision.repository,
       sourceSha: revision.headSha, adapter, components: [], behaviors: [], cases: []};
+    const scanned = values['from-scan'] && await inventoryOf(adapter);
+    const scan = scanned ? scanned.plan : !template && scanProject(root,adapter,tracked);
+    if (values['from-scan']) {
+      const {architecture,ownership,suggestions} = componentPlan(root,revision,tracked,scan.sources);
+      if (revision.dirty || scan.truncated || scanned.inventory.truncated || !['available','absent'].includes(architecture.status) ||
+          ownership.multiple.length || ownership.empty.length || architecture.stale?.length) {
+        throw new Error('请先用 discover 核对干净检出、扫描范围和架构模块的路径及归属');
+      }
+      catalog.components = suggestions;
+      catalog.dependencies = (await discover({root,adapter,tracked,dependenciesOnly:true})).dependencies;
+      if (!isDeepStrictEqual(checkout(root),revision)) throw new Error('生成初稿期间检出发生变化');
+    }
     if (values.templates !== undefined || !template) {
-      const selected = values.templates?.split(',').map(name => name.trim()) ?? scanProject(root, adapter).templates;
+      const selected = values.templates?.split(',').map(name => name.trim()) ?? scan.templates;
       catalog.quality = {...catalog.quality,templates:selected};
     }
     if (catalog.sourceSha === '0'.repeat(40)) catalog.sourceSha = revision.headSha;
     inspect(root, catalog, adapter, revision);
     if (!values.catalog) ensureCatalogDirectory(root);
     save(file, catalog);
-    return show({file, repository: catalog.repository, adapter, cases: catalog.cases.length});
+    return show({file, repository: catalog.repository, adapter, cases: catalog.cases.length,...(scanned && {index:scanned.index})});
   }
   const bytes = readFileSync(file);
   const catalog = JSON.parse(bytes);
-  const adapter = adapterOf(root, catalog.adapter);
+  const adapter = adapterOf(tracked, catalog.adapter);
   const diagnostic = inspect(root, catalog, adapter, revision);
+  const {plan,inventory,candidates,index} = await inventoryOf(adapter,catalog);
+  const {sources,tests,components,assemblies,truncated} = plan;
   if (action === 'enroll') {
     if (!values.output) throw new Error('请指定本地新文件 --output');
     if (values.review !== undefined && values.rules !== undefined) throw new Error('登记草案和项目规则只能指定一项');
     const input = values.review ?? values.rules;
     const selection = input === undefined ? undefined : read(input);
-    const {tests,truncated} = scanProject(root,adapter);
-    const {inventory,candidates} = await registrationInventory({root,adapter,catalog,tests});
     const incomplete = truncated || inventory.truncated;
     const draft = registrationDraft({catalog,bytes,adapter,revision,candidates,incomplete});
     let result = draft;
@@ -347,35 +401,57 @@ export async function runQualityCli([action, ...args], { host, defaultCenterDir 
       save(values.output,result);
     }
     const testFiles = tests.length, scannedFiles = inventory.files.length;
-    show({...revision,adapter,incomplete,testFiles,scannedFiles,unscannedFiles:testFiles - scannedFiles,candidates:candidates.length,
+    show({...revision,adapter,index,incomplete,testFiles,scannedFiles,unscannedFiles:testFiles - scannedFiles,candidates:candidates.length,
       ambiguous:candidates.filter(c => c.occurrences > 1).length,added:result === draft ? 0 : result.cases.length - catalog.cases.length});
     if (incomplete) process.exitCode = 1;
     return;
   }
   const {repository, headSha} = revision;
   const model = architecture(root, repository, headSha, catalog.components);
-  const observed = adapter === 'node' && !repository.startsWith('local/')
-    ? readDependencies(root, repository, headSha) : (await discover({root, adapter, dependenciesOnly:true})).dependencies;
+  const fromGit = adapter !== 'python' && !repository.startsWith('local/');
+  const observed = fromGit ? readDependencies(root, repository, headSha) : [];
+  if (!fromGit || adapter === 'mixed') observed.push(...(await discover({root, tracked,
+    adapter:fromGit ? 'python' : adapter, dependenciesOnly:true})).dependencies);
   const known = new Set(model.nodes.map(item => item.id));
   const linked = mergeDependencies(observed.map(item =>
     ({...item, componentIds: item.componentIds.filter(id => known.has(id))})), catalog.dependencies, adapter);
-  const {sources,tests,components,assemblies,truncated} = scanProject(root, adapter);
-  const testSelectors = await selectorInventory({root,adapter,catalog,tests});
+  const testSelectors = inventory;
+  const {mode,baseSha,parsed,reused,changes} = index;
+  const analysis = values['ci-plan'] ? undefined : {mode,baseSha,parsed,reused,
+    ...(changes && {changedFiles:Object.values(changes).reduce((n,files)=>n+files.length,0)})};
   const paths = new Set([...(catalog.quality?.rules ?? []), ...[catalog.quality?.baseline].filter(Boolean),
     ...[...(catalog.contracts ?? []), ...(catalog.assemblies ?? [])].flatMap(row => row.paths ?? [])]);
   const governance = governanceOf({
-    scan:{sources,tests,sourceCount:sources.length,testCount:tests.length,truncated,components,assemblies,testSelectors},
+    scan:{sources,tests,sourceCount:sources.length,testCount:tests.length,truncated,components,assemblies,testSelectors,analysis},
     tracked:trackedFiles(root, headSha, paths), observations:values.observations ? read(values.observations) : undefined,
   },catalog,headSha);
-  const review = audit => Boolean(catalog.quality && audit.findings.length);
   const changedSinceScan = () => {
     const after = checkout(root);
     return Object.keys(revision).some(key => revision[key] !== after[key]) || !bytes.equals(readFileSync(file));
   };
   if (action === 'doctor') {
-    const audit = auditProject({catalog, architecture:model, governance, ...linked, ...revision, checkoutChanged:changedSinceScan()});
-    const needsReview = diagnostic.needsReview || review(audit);
-    show({...diagnostic, needsReview, audit, scan:governance.scan});
+    let evidence;
+    if (values.report !== undefined) {
+      const report = validateReport(read(values.report),{catalogBytes:bytes,verifyPacked:evidenceAdapter()?.verifyPacked});
+      // Ignore only the cost of the scan. The same checkout may be rescanned
+      // without an index, but its files and selectors must be identical.
+      const facts = scan => scan && {...scan,analysis:undefined};
+      if (report.headSha !== headSha || revision.dirty || report.dirty || report.checkoutChanged ||
+          !isDeepStrictEqual(facts(report.governance?.scan),facts(governance.scan))) {
+        throw new Error('报告与当前干净检出、源码或选择器盘点不符');
+      }
+      const passed = report.files.filter(row=>row.success).flatMap(row=>row.results).filter(r=>r.status==='pass').length;
+      evidence = {runId:report.runId,passed,total:catalog.cases.length};
+      if (report.governance.coverage) governance.coverage = report.governance.coverage;
+      governance.observations ??= report.governance.observations;
+      Object.assign(linked,{files:report.files,runtime:report.runtime,observation:report.observation});
+    }
+    const {ownership,architecture:moduleSource} = componentPlan(root,revision,tracked,sources,catalog);
+    const checkoutChanged = changedSinceScan();
+    const audit = auditProject({catalog, architecture:model, governance, ...linked, ...revision, checkoutChanged});
+    const needsReview = diagnostic.needsReview || checkoutChanged || auditNeedsReview(catalog,audit) || (evidence ?
+      evidence.passed !== evidence.total || linked.files.some(f=>!f.success) : diagnostic.execution.externalIds.length > 0);
+    show({...diagnostic, needsReview, audit, scan:governance.scan,ownership,moduleSource,index,scope,evidence});
     if (needsReview) process.exitCode = 1;
     return;
   }
@@ -425,7 +501,7 @@ export async function runQualityCli([action, ...args], { host, defaultCenterDir 
     if (files.some(file => !file.success || file.results.some(r => r.status !== 'pass'))) process.exitCode = 1;
     return;
   }
-  saveReport(report,values.output,diagnostic.missing);
+  saveReport(report,values.output,diagnostic.missing,index);
 }
 
 if (import.meta.main) {

@@ -6,13 +6,15 @@ import {mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {isDeepStrictEqual} from 'node:util';
 import {setTimeout as wait} from 'node:timers/promises';
 import {readSmallJson,withLease} from '@quality-center/runtime/files';
 import {requireQualityHost} from '@quality-center/runtime/host';
 import {catalogDigest,targets} from './onboard.mjs';
-import {governanceOf} from '@quality-center/contract';
-import {archiveMessage,readMonitor,saveMonitor,readQualityRecords,writeMainline} from '@quality-center/workbench/records';
-import {selectQualityRuns} from '@quality-center/workbench/projection';
+import {governanceOf,validateReport} from '@quality-center/contract';
+import {archiveMessage,readMonitor,recordLimits,saveMonitor,readQualityRecords,writeMainline} from '@quality-center/workbench/records';
+import {evidenceAdapter} from '@quality-center/workbench/evidence';
+import {isEarlier,selectQualityRuns} from '@quality-center/workbench/projection';
 import {monitorProject} from '@quality-center/workbench/governance';
 import {checkout,checkoutRepository} from './checkout.mjs';
 import {refreshMainline} from './mainline.mjs';
@@ -20,7 +22,7 @@ import {importRecords} from './center.mjs';
 
 const cli = fileURLToPath(new URL('cli.mjs',import.meta.url));
 const quiet = ()=>{};
-async function collect({repository,root,catalog,collector},head,directory,digest,observations,selfCollector) {
+async function collect({repository,root,catalog,collector},head,directory,digest,observations,selfCollector,{index,full}) {
   const dir = await mkdtemp(join(tmpdir(),'quality-sync-'));
   try {
     const report = join(dir,'run.json');
@@ -28,7 +30,8 @@ async function collect({repository,root,catalog,collector},head,directory,digest
     if (observations) await writeFile(input,JSON.stringify(observations),{mode:0o600,flag:'wx'});
     const runner = collector ? (selfCollector?.cliPath ?? cli) : cli;
     const args = collector ? ['self'] : ['collect','--root',root,'--catalog',catalog,
-      ...(observations?['--observations',input]:[])];
+      ...(observations?['--observations',input]:[]),
+      ...(index === undefined ? [] : ['--index',index]),...(full ? ['--full'] : [])];
     const child = spawn(process.execPath,[runner,...args,'--round','mainline','--output',report,
       '--directory',directory],{stdio:'ignore'});
     const [code]=await once(child,'close');
@@ -72,10 +75,48 @@ function resultOf({current:row,prior,records},action) {
   const {business,patrol,monitoring} = monitorProject(row,prior,records);
   const {status,passed,total,findings,caseChanges} = monitoring;
   const {status:changeStatus,warnings} = patrol;
-  return {status,action,headSha:row.headSha,runId:row.runId,passed,total,findings,patrol:{status:changeStatus,warnings,caseChanges},business};
+  return {status,action,headSha:row.headSha,runId:row.runId,passed,total,findings,patrol:{status:changeStatus,warnings,caseChanges},business,
+    ...(row.governance?.scan?.analysis && {analysis:row.governance.scan.analysis})};
 }
 
-async function syncOne(project,directory,mode,ttl,hostAdapter) {
+// An explicit external feed owns the entire round. Never fall back to a
+// partial local run if the project also has package or specialist checks.
+async function receiveReport(project,head,existing,directory,digest,{mode,ttl,full}) {
+  const required = {status:'report-required',headSha:head.headSha,message:'需要与本次远程主线及清单匹配的完整项目回执'};
+  const {current} = existing;
+  let report;
+  try {
+    const raw = await readSmallJson(project.report,{maxBytes:recordLimits.file});
+    if (!raw) return required;
+    report = validateReport(raw,{catalogBytes:await readFile(project.catalog),verifyPacked:evidenceAdapter()?.verifyPacked});
+  } catch { return required; }
+  const age = Date.now() - Date.parse(report.startedAt);
+  if (report.catalog.repository !== project.repository || report.catalogDigest !== digest ||
+      report.dirty || report.checkoutChanged || report.round?.kind !== 'mainline' ||
+      report.headSha !== head.headSha || report.round.branch !== head.branch ||
+      report.files.reduce((n,file)=>n+file.results.length,0) !== report.catalog.cases.length ||
+      age < 0 || (ttl !== undefined && age >= ttl*60000) ||
+      (full && report.governance?.scan?.analysis?.mode !== 'full')) return required;
+  if (current?.runId === report.runId) {
+    return mode === 'retest' || full || !isDeepStrictEqual(current,report) ? required : resultOf(existing,'reused');
+  }
+  if (current && !isEarlier(report,current)) return required;
+  // Freeze the validated data before import. A producer may atomically replace
+  // its file while this pass is in progress.
+  const dir = await mkdtemp(join(tmpdir(),'quality-receipt-'));
+  try {
+    const file = join(dir,'run.json');
+    await writeFile(file,JSON.stringify(report),{mode:0o600,flag:'wx'});
+    await importRecords({directory,report:file},quiet);
+  } finally {
+    await rm(dir,{recursive:true,force:true});
+  }
+  const records = await readQualityRecords(directory);
+  const selected = selectQualityRuns(records,project.repository);
+  return selected.current?.runId === report.runId ? resultOf({records,...selected},'imported') : required;
+}
+
+async function syncOne(project,directory,mode,ttl,hostAdapter,scan) {
   const {repository,catalog,collector} = project;
   let root;
   const observedAt = new Date().toISOString();
@@ -107,6 +148,7 @@ async function syncOne(project,directory,mode,ttl,hostAdapter) {
       digest=await catalogDigest(catalog,repository);
     } catch { return {...observed,status:'catalog-invalid'}; }
   }
+  if (project.report) return receiveReport(project,head,existing,directory,digest,{mode,ttl,full:scan.full});
   const checkoutRequired = {status:'checkout-required',headSha:head.headSha,message:'需要与远程主线一致的干净检出'};
   function atHead() {
     const revision=checkout(root);
@@ -124,12 +166,12 @@ async function syncOne(project,directory,mode,ttl,hostAdapter) {
   let host;
   try { host=await hostInput(project,head,current?.catalogDigest===digest ? current : null); }
   catch { return {...observed,status:'error',message:'请核对宿主回执的仓库、提交、装配、成员与时间，保留上轮原件'}; }
-  if (!host.changed && mode!=='retest' && (collector ? selfCollector.selfReceipt(current,manifest) : current?.catalogDigest===digest)) {
+  if (!scan.full && !host.changed && mode!=='retest' && (collector ? selfCollector.selfReceipt(current,manifest) : current?.catalogDigest===digest)) {
     const age=Date.now()-Date.parse(current.startedAt);
     if (ttl===undefined || (age>=0 && age<ttl*60000)) return resultOf(existing,'reused');
   }
   if (!collector && !atHead()) return checkoutRequired;
-  const runId = await collect({...project,root},head,directory,digest,host.observations,selfCollector);
+  const runId = await collect({...project,root},head,directory,digest,host.observations,selfCollector,scan);
   const selected = await scope();
   if (selected.current?.runId!==runId) return {status:'review',runId,message:'入库后默认轮次已变化，请核对'};
   return resultOf(selected,'collected');
@@ -157,7 +199,7 @@ export async function syncProjects(options) {
       if (status) { projects.push({repository,status,access:'none'}); continue; }
       const access=project.catalog || project.collector ? 'configured':'observe-only';
       try {
-        projects.push({repository,access,...await syncOne(project,directory,mode,ttl,host)});
+        projects.push({repository,access,...await syncOne(project,directory,mode,ttl,host,options)});
       } catch (error) {
         const storage=error.message?.startsWith(archiveMessage) || ['ENOSPC','EDQUOT'].includes(error.code);
         projects.push({repository,access,status:'error',...(storage ? {storage:true,message:'快照目录容量不足，请先归档'} :
